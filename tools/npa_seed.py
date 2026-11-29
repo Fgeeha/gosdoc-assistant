@@ -42,7 +42,11 @@ KINDS = {
         "Постановление Правительства Российской Федерации",
     ),
     "up": (("Указ Президента Российской Федерации",), "Указ Президента Российской Федерации"),
+    "vlg": (("Закон Волгоградской области",), "Закон Волгоградской области"),
 }
+# Раздел портала для вида; для другого субъекта — свой вид и свой код раздела.
+SECTIONS = {"vlg": "r033400"}
+FEDERAL_SECTION = "cd00000"
 _EMPTY_ATTRS = ("a3", "a6", "a15", "a16", "a17", "a4", "a23")
 
 
@@ -92,7 +96,7 @@ def _iso(ddmmyyyy: str) -> str:
 
 def find_act(kind: str, number: str, year: str, pause: float) -> Act | None:
     """Поиск по точному номеру в пределах года принятия: номера законов повторяются по годам."""
-    params = [("list_itself", ""), ("bpas", "cd00000")]
+    params = [("list_itself", ""), ("bpas", SECTIONS.get(kind, FEDERAL_SECTION))]
     for name in _EMPTY_ATTRS[:3]:
         params += [(name, ""), (f"{name}type", "1"), (f"{name}value", "")]
     params += [("a7type", "4"), ("a7from", f"01.01.{year}"), ("a7to", f"31.12.{year}")]
@@ -167,18 +171,29 @@ def paragraphs(page: str) -> list[str]:
     # Надстрочная цифра в номере статьи или части: «5<sup>1</sup>» → «5.1»
     body = re.sub(r'(\d)<span class="W9"[^>]*>(\d+)</span>', r"\1.\2", body)
     found: list[str] = []
-    for attrs, inner in re.findall(r"<p\b([^>]*)>(.*?)</p>", body, flags=re.S):
-        if 'class="M"' not in attrs:
-            found.append(_text(inner))
-            continue
-        # Старые акты — моноширинный текст одним блоком: абзац начинается с отступа.
+
+    def mono(lines: list[str]) -> None:
+        # Моноширинный текст: абзац начинается с отступа или после пустой строки.
         current = ""
-        for line in html.unescape(re.sub(r"<[^>]+>", "", inner)).splitlines():
+        for line in lines:
+            line = line.replace("\xa0", " ")
             if not line.strip() or line.startswith("    "):
                 found.append(current)
                 current = ""
             current = f"{current} {line.strip()}".strip()
         found.append(current)
+
+    def plain(inner: str) -> str:
+        return html.unescape(re.sub(r"<[^>]+>", "", inner))
+
+    for attrs, inner in re.findall(r"<p\b([^>]*)>(.*?)</p>", body, flags=re.S):
+        if 'class="M"' in attrs:  # старые акты — весь текст одним блоком
+            mono(plain(inner).splitlines())
+        else:
+            found.append(_text(inner))
+    if not found:  # региональные акты — <pre> на каждую строку или один на весь текст
+        blocks = re.findall(r"<pre\b[^>]*>(.*?)</pre>", body, flags=re.S)
+        mono([line for block in blocks for line in plain(block).splitlines() or [""]])
     return [re.sub(r"\s+", " ", p) for p in found if p]
 
 
@@ -238,7 +253,7 @@ def fetch(args: argparse.Namespace) -> int:
     out.mkdir(parents=True, exist_ok=True)
     acts: list[Act] = []
     missing: list[str] = []
-    with ACTS_CSV.open(encoding="utf-8") as f:
+    with args.acts.open(encoding="utf-8") as f:
         rows = [r for r in csv.reader(f, delimiter=";") if r and not r[0].startswith("#")]
     for kind, number, year, *_ in rows[: args.limit]:
         try:
@@ -334,6 +349,7 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     sub = parser.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fetch", help="скачать редакции актов из списка")
+    f.add_argument("--acts", type=Path, default=ACTS_CSV, help="список актов (CSV)")
     f.add_argument("--since", default="2024-01-01", help="редакции начиная с даты (ISO)")
     f.add_argument("--max-editions", type=int, default=6, help="не больше редакций на акт")
     f.add_argument("--pause", type=float, default=0.7, help="пауза между запросами, с")
