@@ -11,6 +11,7 @@ from datetime import date
 KINDS = {
     "federal_law": "Федеральный закон",
     "federal_constitutional_law": "Федеральный конституционный закон",
+    "regional_law": "Закон субъекта РФ",
     "code": "Кодекс",
     "presidential_decree": "Указ Президента РФ",
     "government_decree": "Постановление Правительства РФ",
@@ -48,6 +49,13 @@ _NUM = r"(?:№|N)\s*(?P<number>[\w\-./]+?(?:-ФКЗ|-ФЗ)?)(?=[\s,;:)»\"]|\.(
 _KIND_WORDS = [
     ("federal_constitutional_law", r"Федеральн\w*\s+конституционн\w*\s+закон\w*"),
     ("federal_law", r"Федеральн\w*\s+закон\w*"),
+    # «Закон Волгоградской области», «законом Краснодарского края», «Закон Республики Крым».
+    # Регион в ключ не входит: система рассчитана на базу одного субъекта.
+    (
+        "regional_law",
+        r"[Зз]акон\w*\s+(?:[А-ЯЁ][\w-]*(?:\s+[а-яё-]+)?\s+(?:области|края|округа)"
+        r"|Республики\s+[А-ЯЁ][\w-]*)",
+    ),
     ("presidential_decree", r"Указ\w*\s+Президента\s+(?:Российской\s+Федерации|РФ)"),
     ("government_decree", r"[Пп]остановлени\w*\s+Правительства\s+(?:Российской\s+Федерации|РФ)"),
     ("government_order", r"[Рр]аспоряжени\w*\s+Правительства\s+(?:Российской\s+Федерации|РФ)"),
@@ -89,7 +97,7 @@ def parse_date(text: str) -> date | None:
         return None
 
 
-LAW_KINDS = ("federal_law", "federal_constitutional_law")
+LAW_KINDS = ("federal_law", "federal_constitutional_law", "regional_law")
 
 
 def canonical_key(kind: str, number: str, adopted_at: date | None) -> str:

@@ -24,6 +24,18 @@ def test_extract_refs_variants() -> None:
         ("gost:Р7.0.97-2016", None, None, 2),
     ]
     assert parse_date("31 февраля 2020") is None
+    regional = extract_refs(
+        [
+            "по статье 5 Закона Волгоградской области от 08.04.2005 № 1045-ОД и "
+            "законом Волгоградской области от 11 июня 2008 г. № 1693-од, "
+            "а также Федеральным законом от 02.05.2006 № 59-ФЗ"
+        ]
+    )
+    assert [(r.key, r.path) for r in regional] == [
+        ("regional_law:1045-ОД:2005", "ст. 5"),
+        ("regional_law:1693-ОД:2008", None),
+        ("federal_law:59-ФЗ:2006", None),
+    ]
 
 
 def test_chunker_paths_and_long_parts() -> None:
