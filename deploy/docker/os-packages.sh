@@ -38,6 +38,9 @@ fi
 
 LIST=$(pkgs "$1")
 if [ "$PM" = apt ]; then
+    # Зависшее соединение с зеркалом обрывается и повторяется, а не держит сборку часами.
+    printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' \
+        > /etc/apt/apt.conf.d/80-gosdoc-retries
     apt-get update
     for p in $LIST; do
         apt-cache show "$p" >/dev/null 2>&1 || missing "$p"
