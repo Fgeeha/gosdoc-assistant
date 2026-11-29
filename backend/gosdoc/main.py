@@ -1,5 +1,7 @@
 """Точка входа API: uvicorn gosdoc.main:app"""
 
+from importlib.metadata import version
+
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
@@ -17,6 +19,7 @@ def create_app() -> FastAPI:
     setup_logging(s.log_level)
     app = FastAPI(
         title="ГосДок Ассистент",
+        version=version("gosdoc"),
         # Документация API — только вне прода; ресурсы Swagger UI грузятся с CDN.
         docs_url=None,
         redoc_url=None,

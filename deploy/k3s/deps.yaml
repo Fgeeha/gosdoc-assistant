@@ -1,0 +1,212 @@
+# Зависимости приложения для одной ВМ с k3s (docs/deploy-k3s.md): PostgreSQL, Redis,
+# RabbitMQ, Elasticsearch, Chroma, SeaweedFS (S3). В ЦИТ это сервисы платформы
+# (ADR-0009), и этот файл там не нужен. Пароли — из Secret gosdoc-deps.
+# Данные лежат в томах local-path: /var/lib/rancher/k3s/storage на ВМ.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: postgres-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: rabbitmq-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: elasticsearch-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: chroma-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: seaweedfs-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - {name: POSTGRES_DB, value: gosdoc}
+            - {name: POSTGRES_USER, value: gosdoc}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: gosdoc-deps, key: POSTGRES_PASSWORD}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [pg_isready, -U, gosdoc]}
+            periodSeconds: 5
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+          resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 2Gi}}
+      volumes: [{name: data, persistentVolumeClaim: {claimName: postgres-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis}
+spec:
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports: [{containerPort: 6379}]
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis}
+spec:
+  selector: {app: redis}
+  ports: [{port: 6379}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: rabbitmq}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: rabbitmq}}
+  template:
+    metadata: {labels: {app: rabbitmq}}
+    spec:
+      # Сервис с именем rabbitmq подставил бы поду переменную RABBITMQ_PORT=tcp://…,
+      # которую RabbitMQ читает как свой порт и не стартует.
+      enableServiceLinks: false
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.13-alpine
+          env:
+            - {name: RABBITMQ_DEFAULT_USER, value: gosdoc}
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: {secretKeyRef: {name: gosdoc-deps, key: RABBITMQ_PASSWORD}}
+            # Имя узла не зависит от имени пода: очереди переживают пересоздание пода.
+            - {name: RABBITMQ_NODENAME, value: rabbit@localhost}
+          ports: [{containerPort: 5672}]
+          readinessProbe:
+            tcpSocket: {port: 5672}
+            periodSeconds: 5
+          volumeMounts: [{name: data, mountPath: /var/lib/rabbitmq}]
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+      volumes: [{name: data, persistentVolumeClaim: {claimName: rabbitmq-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq}
+spec:
+  selector: {app: rabbitmq}
+  ports: [{port: 5672}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: elasticsearch}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: elasticsearch}}
+  template:
+    metadata: {labels: {app: elasticsearch}}
+    spec:
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: elasticsearch
+          image: elasticsearch:8.19.6
+          env:
+            - {name: discovery.type, value: single-node}
+            - {name: xpack.security.enabled, value: "false"}
+            - {name: ES_JAVA_OPTS, value: -Xms1g -Xmx1g}
+          ports: [{containerPort: 9200}]
+          readinessProbe:
+            httpGet: {path: /_cluster/health, port: 9200}
+            periodSeconds: 10
+          volumeMounts: [{name: data, mountPath: /usr/share/elasticsearch/data}]
+          resources: {requests: {cpu: 250m, memory: 1536Mi}, limits: {memory: 2Gi}}
+      volumes: [{name: data, persistentVolumeClaim: {claimName: elasticsearch-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: elasticsearch}
+spec:
+  selector: {app: elasticsearch}
+  ports: [{port: 9200}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: chroma}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: chroma}}
+  template:
+    metadata: {labels: {app: chroma}}
+    spec:
+      enableServiceLinks: false  # иначе CHROMA_PORT=tcp://… ломает чтение настроек
+      containers:
+        - name: chroma
+          image: chromadb/chroma:1.5.9
+          ports: [{containerPort: 8000}]
+          volumeMounts: [{name: data, mountPath: /data}]
+          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 4Gi}}
+      volumes: [{name: data, persistentVolumeClaim: {claimName: chroma-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: chroma}
+spec:
+  selector: {app: chroma}
+  ports: [{port: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: seaweedfs}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: seaweedfs}}
+  template:
+    metadata: {labels: {app: seaweedfs}}
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:4.46
+          # Упрощение: S3 без проверки ключей, доступ закрыт только сетью кластера;
+          # для общего кластера — конфигурация -s3.config с ключами.
+          args: [server, -s3, -dir=/data]
+          ports: [{containerPort: 8333}]
+          volumeMounts: [{name: data, mountPath: /data}]
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+      volumes: [{name: data, persistentVolumeClaim: {claimName: seaweedfs-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: seaweedfs}
+spec:
+  selector: {app: seaweedfs}
+  ports: [{port: 8333}]

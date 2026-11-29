@@ -1,0 +1,21 @@
+# Значения чарта для одной ВМ с k3s (docs/deploy-k3s.md). Зависимости — из
+# deploy/k3s/deps.yaml в том же пространстве имён, пароли — в Secret gosdoc-secret.
+# Адрес и модель LLM задаются при установке: --set config.LLM_BASE_URL=... и т. д.
+existingSecret: gosdoc-secret
+config:
+  REDIS_URL: redis://redis:6379/0
+  ELASTICSEARCH_URL: http://elasticsearch:9200
+  VECTOR_STORE: chroma
+  VECTOR_STORE_URL: http://chroma:8000
+  S3_ENDPOINT_URL: http://seaweedfs:8333
+api:
+  replicas: 1
+worker:
+  replicas: 1
+frontend:
+  replicas: 1
+ingress:
+  className: traefik
+  host: gosdoc.local
+  tlsSecretName: gosdoc-tls
+  annotations: {}

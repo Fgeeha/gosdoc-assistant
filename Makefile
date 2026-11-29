@@ -111,6 +111,7 @@ helm-lint: ## Проверить Helm-чарт (lint, рендер с приме
 
 # --- Обслуживание ------------------------------------------------------------
 
-clean: ## Удалить кэши и артефакты сборки
-	rm -rf .pytest_cache .mypy_cache .ruff_cache frontend/dist var
+# var не трогаем: там собранные тексты НПА (tools/npa_seed.py) и файлы локального хранилища.
+clean: ## Удалить кэши и артефакты сборки (данные в var остаются)
+	rm -rf .pytest_cache .mypy_cache .ruff_cache frontend/dist
 	find . -name __pycache__ -type d -prune -not -path './.venv/*' -exec rm -rf {} +
