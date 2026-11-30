@@ -56,6 +56,8 @@ class LetterCreate(BaseModel):
     addressee: str = Field(default="", max_length=2000)
     executor: str = Field(default="", max_length=300)
     requisites: Requisites = Field(default_factory=Requisites)
+    # Готовый текст (из «Ответа на обращение»): сохраняется как есть, модель не вызывается.
+    body: Body | None = None
 
     @field_validator("type")
     @classmethod
@@ -80,6 +82,7 @@ class VersionOut(BaseModel):
     version: int
     body: dict[str, Any]
     author_id: int | None
+    author_name: str | None = None
     docx_file_id: int | None
     pdf_file_id: int | None
     meta: dict[str, Any]
@@ -205,9 +208,21 @@ def _detail(db: Session, letter: Letter) -> LetterDetail:
     checks = service.run_checks(
         letter, versions[-1].body, service.org_settings(db, letter.organization_id)
     )
+    author_ids = {v.author_id for v in versions if v.author_id is not None}
+    users = OrgRepository(User, db, letter.organization_id)
+    authors: dict[int, str] = (
+        {u.id: u.full_name for u in users.list(User.id.in_(author_ids), limit=len(author_ids))}
+        if author_ids
+        else {}
+    )
     return LetterDetail(
         **LetterOut.model_validate(letter).model_dump(),
-        versions=[VersionOut.model_validate(v) for v in versions],
+        versions=[
+            VersionOut.model_validate(v).model_copy(
+                update={"author_name": authors.get(v.author_id or 0)}
+            )
+            for v in versions
+        ],
         checks={
             "deadline": checks.deadline,
             "days_left": checks.days_left,
@@ -235,7 +250,13 @@ def create_letter(
     llm: LLMClient = Depends(get_llm),
 ) -> LetterDetail:
     _check_blank(db, user, body.blank_id)
-    incoming = _incoming_text(db, user, storage, body.incoming_file_id)
+    # Готовый текст модели не нужен, а значит и разбор (и распознавание) входящего файла тоже:
+    # достаточно убедиться, что файл доступен автору.
+    incoming = ""
+    if body.body is None:
+        incoming = _incoming_text(db, user, storage, body.incoming_file_id)
+    elif body.incoming_file_id is not None:
+        readable_file(db, user, body.incoming_file_id)
     requisites = body.requisites.model_dump(mode="json")
     letter = OrgRepository(Letter, db, user.organization_id).add(
         Letter(
@@ -251,8 +272,14 @@ def create_letter(
             created_by=user.id,
         )
     )
-    draft, meta = service.draft_body(llm, body.type, body.description, incoming)
-    db.add(LetterVersion(letter_id=letter.id, version=1, body=draft, author_id=None, meta=meta))
+    author_id: int | None = None
+    if body.body is not None:
+        draft, meta, author_id = body.body.model_dump(), {"source": "ready_text"}, user.id
+    else:
+        draft, meta = service.draft_body(llm, body.type, body.description, incoming)
+    db.add(
+        LetterVersion(letter_id=letter.id, version=1, body=draft, author_id=author_id, meta=meta)
+    )
     db.flush()
     audit_request(
         db,

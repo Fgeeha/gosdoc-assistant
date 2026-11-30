@@ -9,7 +9,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from gosdoc.api.deps import audit_request, current_user
-from gosdoc.api.files import readable_file
+from gosdoc.api.files import job_input_names, readable_file
 from gosdoc.core.config import get_settings
 from gosdoc.core.db import Job, StoredFile, User, get_db
 from gosdoc.core.files import save_file
@@ -96,6 +96,7 @@ class JobOut(BaseModel):
     id: int
     status: str
     input_file_id: int | None
+    input_name: str | None = None
     params: dict[str, Any]
     result: dict[str, Any]
     error: str | None
@@ -290,7 +291,7 @@ def create_jobs(
     repo = OrgRepository(Job, db, user.organization_id)
     jobs = []
     for file_id in dict.fromkeys(body.source_file_ids):
-        readable_file(db, user, file_id)
+        source = readable_file(db, user, file_id)
         job = repo.add(
             Job(
                 kind=KIND,
@@ -300,6 +301,7 @@ def create_jobs(
                     "spec": spec,
                     "template_file_id": template_id,
                     "mapping_id": body.mapping_id,
+                    "input_name": source.original_name,
                 },
                 result={},
                 created_by=user.id,
@@ -314,10 +316,12 @@ def create_jobs(
 @router.get("/jobs", response_model=list[JobOut])
 def list_jobs(
     db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)
-) -> list[Job]:
-    return OrgRepository(Job, db, user.organization_id).list(
+) -> list[JobOut]:
+    jobs = OrgRepository(Job, db, user.organization_id).list(
         Job.kind == KIND, Job.created_by == user.id, order_by=Job.id.desc(), limit=100
     )
+    names = job_input_names(db, user.organization_id, jobs)
+    return [JobOut.model_validate(j).model_copy(update={"input_name": names[j.id]}) for j in jobs]
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)

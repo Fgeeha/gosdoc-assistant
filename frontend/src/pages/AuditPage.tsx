@@ -40,13 +40,21 @@ export default function AuditPage() {
         dataSource={rows}
         size="small"
         pagination={{ current: page, pageSize: PAGE, onChange: setPage, total: page * PAGE + (rows.length === PAGE ? 1 : 0) }}
+        tableLayout="fixed"
+        scroll={{ x: 900 }}
         columns={[
-          { title: "Время", dataIndex: "at", render: (d: string) => dayjs(d).format("DD.MM.YYYY HH:mm:ss") },
-          { title: "Пользователь", dataIndex: "user_id" },
-          { title: "IP", dataIndex: "ip" },
-          { title: "Действие", dataIndex: "action" },
-          { title: "Объект", render: (_, r) => (r.object_type ? `${r.object_type} #${r.object_id}` : "") },
-          { title: "Подробности", dataIndex: "details", render: (d) => <code>{JSON.stringify(d)}</code> },
+          { title: "Время", dataIndex: "at", width: 170, render: (d: string) => dayjs(d).format("DD.MM.YYYY HH:mm:ss") },
+          { title: "Пользователь", dataIndex: "user_id", width: 120 },
+          { title: "IP", dataIndex: "ip", width: 130 },
+          { title: "Действие", dataIndex: "action", width: 190 },
+          { title: "Объект", width: 120, render: (_, r) => (r.object_type ? `${r.object_type} #${r.object_id}` : "") },
+          {
+            title: "Подробности",
+            dataIndex: "details",
+            // Длинный JSON переносится внутри ячейки, а не растягивает таблицу.
+            render: (d: AuditRow["details"]) =>
+              Object.keys(d).length ? <code style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", fontSize: 13 }}>{JSON.stringify(d)}</code> : null,
+          },
         ]}
       />
     </>

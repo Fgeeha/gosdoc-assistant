@@ -1,7 +1,8 @@
-import { App, Button, Card, Checkbox, DatePicker, Input, List, Modal, Space, Table, Tag, Typography, Upload } from "antd";
+import { App, Button, Card, Checkbox, DatePicker, Input, List, Modal, Space, Table, Tag, Timeline, Typography, Upload } from "antd";
 import type { UploadFile } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, type Me } from "../../api";
 
 interface Edition {
@@ -12,7 +13,7 @@ interface Edition {
   error: string | null;
 }
 
-interface Act {
+export interface Act {
   id: number;
   organization_id: number | null;
   label: string;
@@ -30,6 +31,17 @@ interface Change {
 const CHANGE = { added: "добавлен", new_edition: "новая редакция", repealed: "утратил силу", restored: "восстановлен", reindexed: "переиндексация" };
 const fmt = (d: string | null) => (d ? dayjs(d).format("DD.MM.YYYY") : "");
 
+function EditionLine({ e }: { e: Edition }) {
+  return (
+    <span>
+      с {fmt(e.effective_from)}
+      {e.effective_to ? ` по ${fmt(e.effective_to)}` : " (действующая)"}{" "}
+      {e.status === "queued" && <Tag color="processing">индексируется</Tag>}
+      {e.status === "failed" && <Tag color="error" title={e.error ?? ""}>ошибка</Tag>}
+    </span>
+  );
+}
+
 export default function NpaPage({ me }: { me: Me }) {
   const { message } = App.useApp();
   const [acts, setActs] = useState<Act[]>([]);
@@ -38,6 +50,7 @@ export default function NpaPage({ me }: { me: Me }) {
   const [shared, setShared] = useState(false);
   const [from, setFrom] = useState<Dayjs | null>(null);
   const [repeal, setRepeal] = useState<{ act: Act; date: Dayjs | null; note: string } | null>(null);
+  const [query, setQuery] = useState("");
   const canEdit = me.roles.includes("npa_admin") || me.roles.includes("sys_admin");
   const isSys = me.roles.includes("sys_admin");
   const fail = useCallback((e: Error) => message.error(e.message), [message]);
@@ -54,6 +67,9 @@ export default function NpaPage({ me }: { me: Me }) {
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
   }, [indexing, load]);
+
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? acts.filter((a) => a.label.toLowerCase().includes(needle)) : acts;
 
   const upload = async () => {
     const body = new FormData();
@@ -101,28 +117,47 @@ export default function NpaPage({ me }: { me: Me }) {
         </Card>
       )}
 
-      <Card title="Нормативная база">
+      <Card
+        title={`Нормативная база · ${shown.length === acts.length ? acts.length : `${shown.length} из ${acts.length}`}`}
+        extra={<Input.Search allowClear placeholder="Поиск по названию или номеру" style={{ width: 320 }} onChange={(e) => setQuery(e.target.value)} />}
+      >
         <Table
           rowKey="id"
           size="small"
-          dataSource={acts}
+          dataSource={shown}
+          expandable={{
+            rowExpandable: (a) => a.editions.length > 1,
+            expandedRowRender: (a) => (
+              <Timeline
+                style={{ margin: "8px 0 -16px" }}
+                items={[...a.editions].reverse().map((e) => ({
+                  key: e.id,
+                  color: e.effective_to ? "gray" : "green",
+                  content: <EditionLine e={e} />,
+                }))}
+              />
+            ),
+          }}
           columns={[
-            { title: "Акт", dataIndex: "label" },
+            { title: "Акт", dataIndex: "label", render: (label: string, a) => <Link to={`/npa/${a.id}`}>{label}</Link> },
             { title: "", width: 120, render: (_, a) => (a.organization_id === null ? <Tag>общий</Tag> : <Tag color="blue">ведомственный</Tag>) },
             {
               title: "Редакции",
-              render: (_, a) => (
-                <Space direction="vertical" size={0}>
-                  {a.editions.map((e) => (
-                    <span key={e.id}>
-                      с {fmt(e.effective_from)}
-                      {e.effective_to ? ` по ${fmt(e.effective_to)}` : " (действующая)"}{" "}
-                      {e.status === "queued" && <Tag color="processing">индексируется</Tag>}
-                      {e.status === "failed" && <Tag color="error" title={e.error ?? ""}>ошибка</Tag>}
-                    </span>
-                  ))}
-                </Space>
-              ),
+              width: 300,
+              // В строке — только последняя редакция; вся история раскрывается под строкой.
+              render: (_, a) => {
+                const last = a.editions[a.editions.length - 1];
+                if (!last) return null;
+                const rest = a.editions.length - 1;
+                return (
+                  <Space size={4} wrap>
+                    <EditionLine e={last} />
+                    {rest > 0 && <Typography.Text type="secondary">· ещё {rest}</Typography.Text>}
+                    {a.editions.slice(0, -1).some((e) => e.status === "queued") && <Tag color="processing">индексируется</Tag>}
+                    {a.editions.slice(0, -1).some((e) => e.status === "failed") && <Tag color="error">ошибка в истории</Tag>}
+                  </Space>
+                );
+              },
             },
             { title: "Утратил силу", render: (_, a) => (a.repealed_at ? <Tag color="red">с {fmt(a.repealed_at)}</Tag> : null) },
             ...(canEdit
@@ -131,7 +166,7 @@ export default function NpaPage({ me }: { me: Me }) {
                     title: "",
                     render: (_: unknown, a: Act) => (
                       <Space>
-                        <a onClick={() => setRepeal({ act: a, date: a.repealed_at ? dayjs(a.repealed_at) : null, note: a.repealed_note })}>статус</a>
+                        <a onClick={() => setRepeal({ act: a, date: a.repealed_at ? dayjs(a.repealed_at) : null, note: a.repealed_note })}>сменить статус</a>
                         <a onClick={() => api(`/npa/acts/${a.id}/reindex`, { method: "POST" }).then(load).catch(fail)}>переиндексировать</a>
                       </Space>
                     ),
@@ -154,7 +189,7 @@ export default function NpaPage({ me }: { me: Me }) {
         />
       </Card>
 
-      <Modal open={!!repeal} title="Статус акта" okText="Сохранить" onOk={saveRepeal} onCancel={() => setRepeal(null)}>
+      <Modal open={!!repeal} title="Сменить статус акта" okText="Сохранить" onOk={saveRepeal} onCancel={() => setRepeal(null)}>
         <Space direction="vertical" style={{ width: "100%" }}>
           <DatePicker placeholder="утратил силу с (пусто — действует)" format="DD.MM.YYYY" value={repeal?.date} onChange={(d) => repeal && setRepeal({ ...repeal, date: d })} />
           <Input.TextArea rows={3} placeholder="Каким актом отменён" value={repeal?.note} onChange={(e) => repeal && setRepeal({ ...repeal, note: e.target.value })} />

@@ -1,7 +1,7 @@
 {
   "name": "gosdoc-frontend",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ant-design/icons": "^6.3.4",
     "antd": "^6.6.6",
     "dayjs": "^1.11.23",
     "react": "^19.3.0",

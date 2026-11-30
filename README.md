@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Fgeeha/gosdoc-assistant/actions/workflows/ci.yml"><img src="https://github.com/Fgeeha/gosdoc-assistant/actions/workflows/ci.yml/badge.svg?branch=Master" alt="CI"></a>
-  <a href="https://github.com/Fgeeha/gosdoc-assistant/releases/tag/v0.3.2"><img src="https://img.shields.io/badge/версия-0.3.2-13203A" alt="Версия 0.3.2"></a>
+  <a href="https://github.com/Fgeeha/gosdoc-assistant/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/версия-0.4.0-13203A" alt="Версия 0.4.0"></a>
   <img src="https://img.shields.io/badge/контур-закрытый-E3A72F" alt="Закрытый контур">
 </p>
 
@@ -38,6 +38,10 @@ DOCX, ODT, PDF, сканы (OCR), TXT.
 Реквизиты расставляются по ГОСТ Р 7.0.97-2016, срок ответа по 59-ФЗ
 считается с учётом выходных и праздников, проверяются стиль и маска
 исходящего номера. Версии, DOCX, PDF, утверждение руководителем.
+
+**Ответ на обращение.** Быстрый сценарий на одной странице: обращение и
+позиция исполнителя дают проект ответа по 59-ФЗ на листе. Его можно править,
+скачать в DOCX или сохранить обычным письмом.
 
 **Таблицы.** XLSX, XLS, CSV, ODS. Колонки сопоставляются по названиям — в
 модель уходят только заголовки, без данных строк. Преобразования ФИО, дат,
@@ -163,7 +167,7 @@ tests/            unit, integration, fixtures
 
 </details>
 
-## Ограничения версии 0.3.2
+## Ограничения версии 0.4.0
 
 - Сборка образов на Astra Linux и РЕД ОС, интеграция с Milvus, MLFlow,
   Evidently и Loki на реальных сервисах ещё не проверены.

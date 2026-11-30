@@ -122,6 +122,8 @@ def test_citizen_reply_lifecycle(
     r = c.put(f"/api/letters/{letter['id']}", json=edit)
     assert r.status_code == 200, r.text
     assert [v["version"] for v in r.json()["versions"]] == [1, 2]
+    # У черновика модели автора нет, у версии сотрудника — его имя.
+    assert [v["author_name"] for v in r.json()["versions"]] == [None, author.full_name]
     assert r.json()["checks"]["number_ok"] is False and r.json()["checks"]["style"] == []
 
     assert c.post(f"/api/letters/{letter['id']}/approve").status_code == 403  # не руководитель
@@ -221,3 +223,11 @@ def test_sandbox_does_not_save(
     text = "\n".join(p.text for p in Document(io.BytesIO(r.content)).paragraphs)
     assert "Ремонт будет выполнен в ближайшее время." in text
     assert c.post("/api/letters/sandbox/docx", json={"type": "x", "body": {}}).status_code == 422
+
+    # Готовый текст сохраняется письмом как есть, без повторного обращения к модели.
+    calls = len(prompts)
+    saved = new_letter(c, body={**result["body"], "paragraphs": ["Отредактированный ответ."]})
+    assert len(prompts) == calls
+    version = saved["versions"][0]
+    assert version["body"]["paragraphs"] == ["Отредактированный ответ."]
+    assert version["author_id"] is not None

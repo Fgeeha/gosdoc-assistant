@@ -73,6 +73,7 @@ def test_transfer_a_to_b_via_api(
         "/api/tables/jobs", json={"source_file_ids": [xlsx, csv], "mapping_id": mapping["id"]}
     )
     assert r.status_code == 201, r.text
+    assert all(j["input_name"] for j in c.get("/api/tables/jobs").json())  # имена исходных файлов
     for job in r.json():
         done = c.get(f"/api/tables/jobs/{job['id']}").json()
         assert done["status"] == "done", done

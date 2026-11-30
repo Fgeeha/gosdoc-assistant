@@ -231,9 +231,11 @@ flowchart LR
 | Раздел | Экран | Адреса | Логика |
 |---|---|---|---|
 | Вход | `pages/LoginPage.tsx`, `ChangePasswordPage.tsx` | `/api/auth/*` | `api/auth.py`, `core/auth.py` |
-| Проверка | `pages/docs/ChecksPage.tsx` | `/api/files`, `/api/docs-check/*` | `docs_check/` |
-| Нормативная база | `pages/docs/NpaPage.tsx` | `/api/npa/*` | `docs_check/npa.py`, `rag/` |
-| Письма | `pages/letters/LettersPage.tsx`, `LetterEditor.tsx` | `/api/letters/*`, `/api/letter-blanks` | `letters/` |
+| Главная | `pages/HomePage.tsx` | `/api/letters`, `/api/docs-check/jobs` | сводка: письма в работе и последние проверки |
+| Проверка | `pages/docs/ChecksPage.tsx` (список), `ReportPage.tsx` (отчёт, `/check/:id`) | `/api/files`, `/api/docs-check/*` | `docs_check/` |
+| Нормативная база | `pages/docs/NpaPage.tsx` (список), `ActPage.tsx` (текст акта, `/npa/:id`) | `/api/npa/*` | `docs_check/npa.py`, `rag/` |
+| Ответ на обращение | `pages/letters/AppealReplyPage.tsx` | `/api/letters/sandbox`, `/api/letters` (сохранение готового текста) | `letters/` — проект ответа без сохранения, затем обычное письмо |
+| Письма | `pages/letters/LettersPage.tsx` (список), `NewLetterPage.tsx`, `LetterEditor.tsx` | `/api/letters/*`, `/api/letter-blanks` | `letters/` |
 | Тест писем | `pages/letters/SandboxPage.tsx` | `/api/letters/sandbox` | `letters/` — пробная генерация без сохранения |
 | Таблицы | `pages/tables/TablesPage.tsx` | `/api/files`, `/api/tables/*` | `tables/` |
 | Пользователи | `pages/UsersPage.tsx` | `/api/admin/users` | `api/admin.py` |
