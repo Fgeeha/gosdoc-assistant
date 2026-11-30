@@ -49,6 +49,11 @@ openbao:
   enabled: false
   envFile: /vault/secrets/.env
 
+# Готовая учётная запись (ServiceAccount) для всех подов: api, воркеров,
+# frontend и Job миграций. Чарт её не создаёт, она должна быть в пространстве
+# имён. Пусто — учётная запись default без токена (при OpenBao — с именем релиза).
+serviceAccountName: ""
+
 # Аннотации подов api, воркеров и Job миграций — в том числе аннотации
 # агента OpenBao (роль, пути секретов, шаблон файла). Пример — values-example.yaml.
 podAnnotations: {}
