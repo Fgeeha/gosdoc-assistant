@@ -41,6 +41,7 @@ export interface Job {
   id: number;
   status: "queued" | "running" | "done" | "failed";
   input_file_id: number | null;
+  input_name: string | null;
   result: {
     rows_in?: number;
     rows_out?: number;

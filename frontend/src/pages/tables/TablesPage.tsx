@@ -1,6 +1,6 @@
-import { Alert, App, Button, Card, Checkbox, Input, Modal, Select, Space, Table, Typography, Upload } from "antd";
+import { Alert, App, Button, Card, Checkbox, Input, Modal, Select, Space, Steps, Table, Typography, Upload } from "antd";
 import type { UploadRequestOption } from "@rc-component/upload/lib/interface";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import JobsTable from "./JobsTable";
 import MappingEditor from "./MappingEditor";
@@ -56,8 +56,6 @@ export default function TablesPage() {
     const t = setInterval(loadJobs, 2000);
     return () => clearInterval(t);
   }, [pending, loadJobs]);
-
-  const names = useMemo(() => Object.fromEntries(sources.map((f) => [f.id, f.original_name])), [sources]);
 
   const onUpload = (target: "source" | "template") => (opt: UploadRequestOption) => {
     uploadFile(opt.file as File)
@@ -139,9 +137,11 @@ export default function TablesPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        Перенос данных между таблицами
-      </Typography.Title>
+      <Steps
+        size="small"
+        current={!sources.length || !(template || mappingId) ? 0 : spec ? 2 : 1}
+        items={[{ title: "Файлы" }, { title: "Сопоставление колонок" }, { title: "Перенос" }]}
+      />
 
       <Card title="1. Файлы">
         <Space align="start" size="large" wrap>
@@ -160,6 +160,11 @@ export default function TablesPage() {
             onChange={(id) => (id ? useSaved(id) : setMappingId(null))}
           />
         </Space>
+        {sources.length > 1 && (
+          <Typography.Paragraph type="secondary" style={{ margin: "12px 0 0" }}>
+            Сопоставление и предпросмотр строятся по первому файлу («{sources[0].original_name}»); остальные будут перенесены по тем же правилам.
+          </Typography.Paragraph>
+        )}
       </Card>
 
       <Card
@@ -229,7 +234,7 @@ export default function TablesPage() {
           </Button>
         }
       >
-        <JobsTable jobs={jobs} names={names} />
+        <JobsTable jobs={jobs} />
       </Card>
 
       <Modal open={saving !== null} title="Сохранить маппинг" okText="Сохранить" onOk={save} onCancel={() => setSaving(null)}>

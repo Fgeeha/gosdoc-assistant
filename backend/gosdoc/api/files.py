@@ -1,5 +1,6 @@
 """Загрузка и выгрузка файлов пользователя."""
 
+from collections.abc import Iterable
 from datetime import datetime
 from urllib.parse import quote
 
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from gosdoc.api.deps import audit_request, current_user
 from gosdoc.core.config import get_settings
-from gosdoc.core.db import StoredFile, User, get_db
+from gosdoc.core.db import Job, StoredFile, User, get_db
 from gosdoc.core.files import FileTooLarge, save_file
 from gosdoc.core.repository import OrgRepository
 from gosdoc.core.storage import FileStorage, get_storage
@@ -46,6 +47,29 @@ def readable_file(db: Session, user: User, file_id: int) -> StoredFile:
     if f is None or not can_view(db, user, f.owner_id):
         raise HTTPException(404, "Файл не найден")
     return f
+
+
+def job_input_names(
+    db: Session, organization_id: int, jobs: Iterable[Job]
+) -> dict[int, str | None]:
+    """Имя исходного файла по id задачи.
+
+    Имя запоминается в параметрах задачи при создании и переживает удаление файла
+    по сроку хранения; у задач, созданных раньше, берётся из самого файла.
+    """
+    jobs = list(jobs)
+    missing = {
+        j.input_file_id
+        for j in jobs
+        if not j.params.get("input_name") and j.input_file_id is not None
+    }
+    files: dict[int, str] = {}
+    if missing:
+        repo = OrgRepository(StoredFile, db, organization_id)
+        files = {
+            f.id: f.original_name for f in repo.list(StoredFile.id.in_(missing), limit=len(missing))
+        }
+    return {j.id: j.params.get("input_name") or files.get(j.input_file_id or 0) for j in jobs}
 
 
 @router.post("", response_model=FileOut, status_code=201)

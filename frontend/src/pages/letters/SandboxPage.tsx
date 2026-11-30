@@ -2,7 +2,8 @@ import { Alert, App, Button, Card, Col, DatePicker, Descriptions, Empty, Form, I
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { fmtDate } from "./LettersPage";
+import { fmtDate } from "./deadline";
+import { downloadSandboxDocx } from "./download";
 import type { Blank, Body, LetterDetail, LetterType, Version } from "./types";
 
 // Песочница: прогнать генерацию письма и посмотреть результат, ничего не сохраняя.
@@ -81,21 +82,11 @@ export default function SandboxPage() {
     }
   };
 
-  // api() разбирает ответ как JSON, а здесь файл — поэтому fetch напрямую.
-  const downloadDocx = async () => {
+  const downloadDocx = () => {
     if (!result) return;
-    const res = await fetch("/api/letters/sandbox/docx", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...requisites(), body: result.body }),
-    });
-    if (!res.ok) return message.error(`Ошибка сервера (${res.status})`);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(await res.blob());
-    a.download = `Тест письма ${dayjs().format("DD.MM HH-mm")}.docx`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    downloadSandboxDocx({ ...requisites(), body: result.body }, `Тест письма ${dayjs().format("DD.MM HH-mm")}.docx`).catch((e: Error) =>
+      message.error(e.message),
+    );
   };
 
   const sample = () => form.setFieldsValue({ ...SAMPLES[type], incoming_date: type === "citizen_reply" ? dayjs() : null });
