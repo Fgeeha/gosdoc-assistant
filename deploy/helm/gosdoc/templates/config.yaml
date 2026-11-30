@@ -40,10 +40,12 @@ stringData:
 {{- if not .Values.podAnnotations }}
 {{- fail "openbao.enabled: задайте аннотации агента в podAnnotations (пример — values-example.yaml)" }}
 {{- end }}
+{{- if not .Values.serviceAccountName }}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ include "gosdoc.fullname" . }}
   labels: {{- include "gosdoc.labels" . | nindent 4 }}
+{{- end }}
 {{- end }}

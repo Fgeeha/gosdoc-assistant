@@ -79,9 +79,14 @@ command: ["sh", "-c", "set -a; . \"$0\"; set +a; exec \"$@\"", {{ .Values.openba
 {{- end }}
 {{- end -}}
 
-{{/* Токен ServiceAccount нужен только агенту OpenBao (вход через Kubernetes auth). */}}
+{{/*
+Токен ServiceAccount нужен только агенту OpenBao (вход через Kubernetes auth).
+Для своей учётной записи (serviceAccountName) монтирование токена задаётся в ней самой.
+*/}}
 {{- define "gosdoc.serviceAccount" -}}
-{{- if .Values.openbao.enabled -}}
+{{- if .Values.serviceAccountName -}}
+serviceAccountName: {{ .Values.serviceAccountName }}
+{{- else if .Values.openbao.enabled -}}
 serviceAccountName: {{ include "gosdoc.fullname" . }}
 {{- else -}}
 automountServiceAccountToken: false
