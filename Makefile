@@ -108,6 +108,7 @@ helm-lint: ## Проверить Helm-чарт (lint, рендер с приме
 	$(HELM) lint /chart --set secret.DATABASE_URL=x
 	$(HELM) template gosdoc /chart -f /chart/values-example.yaml > /dev/null
 	$(HELM) template gosdoc /chart --set openbao.enabled=true --set-string podAnnotations.agent-inject=true > /dev/null
+	$(HELM) template gosdoc /chart --set secret.DATABASE_URL=x --set serviceAccountName=custom-sa > /dev/null
 
 # --- Обслуживание ------------------------------------------------------------
 
