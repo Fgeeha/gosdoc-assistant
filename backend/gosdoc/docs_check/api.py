@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gosdoc.api.deps import audit_request, current_user, require_roles
-from gosdoc.api.files import readable_file
+from gosdoc.api.files import job_input_names, readable_file
 from gosdoc.core.config import get_settings
 from gosdoc.core.db import Job, User, get_db
 from gosdoc.core.files import FileTooLarge, save_file
@@ -20,7 +20,14 @@ from gosdoc.core.queue import Enqueue, enqueue_after_commit, get_enqueue
 from gosdoc.core.repository import OrgRepository
 from gosdoc.core.storage import FileStorage, get_storage
 from gosdoc.core.text import FORMATS, TextExtractionError, extract_paragraphs
-from gosdoc.docs_check.models import CheckReport, Finding, NpaAct, NpaChangeLog, NpaEdition
+from gosdoc.docs_check.models import (
+    CheckReport,
+    Finding,
+    NpaAct,
+    NpaChangeLog,
+    NpaChunk,
+    NpaEdition,
+)
 from gosdoc.docs_check.npa import act_label, add_edition, log_change, visible_acts
 from gosdoc.docs_check.npa_refs import KINDS, parse_header
 from gosdoc.docs_check.service import CHECK_JOB
@@ -54,6 +61,14 @@ class ActOut(BaseModel):
     repealed_note: str
     label: str
     editions: list[EditionOut]
+
+
+class ChunkOut(BaseModel):
+    path: str
+    heading: str
+    text: str
+
+    model_config = {"from_attributes": True}
 
 
 class ActPatch(BaseModel):
@@ -92,6 +107,7 @@ class FindingOut(BaseModel):
 class ReportOut(BaseModel):
     id: int
     job_id: int
+    input_name: str | None = None
     summary: dict[str, Any]
     result_docx_file_id: int | None
     report_docx_file_id: int | None
@@ -149,6 +165,30 @@ def list_acts(
         .order_by(NpaAct.kind, NpaAct.number)
     )
     return [_act_out(db, a) for a in acts]
+
+
+@npa_router.get("/acts/{act_id}", response_model=ActOut)
+def get_act(
+    act_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)
+) -> ActOut:
+    return _act_out(db, _visible_act(db, user, act_id))
+
+
+@npa_router.get("/acts/{act_id}/editions/{edition_id}/text", response_model=list[ChunkOut])
+def edition_text(
+    act_id: int,
+    edition_id: int,
+    db: Session = Depends(get_db, scope="function"),
+    user: User = Depends(current_user),
+) -> list[NpaChunk]:
+    """Текст редакции по фрагментам — в том виде, в каком он проиндексирован."""
+    act = _visible_act(db, user, act_id)
+    edition = db.get(NpaEdition, edition_id)
+    if edition is None or edition.act_id != act.id:
+        raise HTTPException(404, "Редакция не найдена")
+    return list(
+        db.scalars(select(NpaChunk).where(NpaChunk.edition_id == edition.id).order_by(NpaChunk.id))
+    )
 
 
 @npa_router.get("/kinds")
@@ -331,7 +371,7 @@ def create_checks(
                     kind=CHECK_JOB,
                     status="queued",
                     input_file_id=f.id,
-                    params={},
+                    params={"input_name": f.original_name},
                     result={},
                     created_by=user.id,
                 )
@@ -351,11 +391,13 @@ def list_checks(
     jobs = OrgRepository(Job, db, user.organization_id).list(
         Job.kind == CHECK_JOB, Job.created_by == user.id, order_by=Job.id.desc(), limit=100
     )
+    names = job_input_names(db, user.organization_id, jobs)
     return [
         {
             "id": j.id,
             "status": j.status,
             "input_file_id": j.input_file_id,
+            "input_name": names[j.id],
             "result": j.result,
             "error": j.error,
             "created_at": j.created_at,
@@ -364,25 +406,30 @@ def list_checks(
     ]
 
 
-def _report(db: Session, user: User, job_id: int) -> CheckReport:
+def _job_report(db: Session, user: User, job_id: int) -> tuple[Job, CheckReport]:
     job = OrgRepository(Job, db, user.organization_id).get(job_id)
     report = db.scalar(select(CheckReport).where(CheckReport.job_id == job_id)) if job else None
     if job is None or job.kind != CHECK_JOB or job.created_by != user.id or report is None:
         raise HTTPException(404, "Отчёт не найден")
-    return report
+    return job, report
+
+
+def _report(db: Session, user: User, job_id: int) -> CheckReport:
+    return _job_report(db, user, job_id)[1]
 
 
 @router.get("/jobs/{job_id}/report", response_model=ReportOut)
 def get_report(
     job_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)
 ) -> ReportOut:
-    report = _report(db, user, job_id)
+    job, report = _job_report(db, user, job_id)
     findings = db.scalars(
         select(Finding).where(Finding.report_id == report.id).order_by(Finding.id)
     )
     return ReportOut(
         id=report.id,
         job_id=report.job_id,
+        input_name=job_input_names(db, user.organization_id, [job])[job.id],
         summary=report.summary,
         result_docx_file_id=report.result_docx_file_id,
         report_docx_file_id=report.report_docx_file_id,

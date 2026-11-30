@@ -20,9 +20,11 @@ export interface Version {
   version: number;
   body: Body;
   author_id: number | null;
+  author_name: string | null;
   docx_file_id: number | null;
   pdf_file_id: number | null;
-  meta: { prompt_version?: string; model_name?: string; fallback?: boolean };
+  // source: "ready_text" — версия создана из «Ответа на обращение», а не генерацией при создании письма.
+  meta: { prompt_version?: string; model_name?: string; fallback?: boolean; source?: string };
   created_at: string;
 }
 

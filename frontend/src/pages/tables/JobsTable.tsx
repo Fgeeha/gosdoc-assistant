@@ -11,7 +11,7 @@ const STATUS: Record<Job["status"], { color: string; text: string }> = {
 
 const download = (id?: number, text = "скачать") => (id ? <a href={`/api/files/${id}/content`}>{text}</a> : null);
 
-export default function JobsTable({ jobs, names }: { jobs: Job[]; names: Record<number, string> }) {
+export default function JobsTable({ jobs }: { jobs: Job[] }) {
   return (
     <Table
       rowKey="id"
@@ -20,7 +20,7 @@ export default function JobsTable({ jobs, names }: { jobs: Job[]; names: Record<
       pagination={{ pageSize: 10 }}
       columns={[
         { title: "№", dataIndex: "id", width: 70 },
-        { title: "Файл", render: (_, j) => (j.input_file_id && names[j.input_file_id]) || `файл ${j.input_file_id ?? "удалён"}` },
+        { title: "Файл", render: (_, j) => j.input_name ?? "файл удалён" },
         { title: "Запущено", dataIndex: "created_at", render: (d: string) => dayjs(d).format("DD.MM.YYYY HH:mm") },
         { title: "Состояние", dataIndex: "status", render: (s: Job["status"]) => <Tag color={STATUS[s].color}>{STATUS[s].text}</Tag> },
         {

@@ -73,6 +73,13 @@ def test_outdated_reference_found_with_quote(
     assert [e["effective_from"] for e in fz59["editions"]] == ["2006-05-02", "2023-08-04"]
     assert fz59["editions"][0]["effective_to"] == "2023-08-03"
     assert all(e["status"] == "indexed" for a in acts.values() for e in a["editions"])
+    # Просмотр акта: текст редакции по фрагментам; чужая редакция под этим актом не отдаётся.
+    edition_id = fz59["editions"][1]["id"]
+    assert c.get(f"/api/npa/acts/{fz59['id']}").json()["label"] == fz59["label"]
+    chunks = c.get(f"/api/npa/acts/{fz59['id']}/editions/{edition_id}/text").json()
+    assert any(ch["path"].startswith("ст. 12") and ch["text"] for ch in chunks)
+    other = c.get(f"/api/npa/acts/{acts['24-ФЗ']['id']}/editions/{edition_id}/text")
+    assert other.status_code == 404
     r = c.patch(
         f"/api/npa/acts/{acts['24-ФЗ']['id']}",
         json={
@@ -97,6 +104,9 @@ def test_outdated_reference_found_with_quote(
     report = c.get(f"/api/docs-check/jobs/{job['id']}/report")
     assert report.status_code == 200, c.get("/api/docs-check/jobs").json()
     data = report.json()
+    # Имя документа отдаётся и в отчёте, и в списке проверок.
+    assert data["input_name"] == "порядок.docx"
+    assert c.get("/api/docs-check/jobs").json()[0]["input_name"] == "порядок.docx"
 
     repealed = next(
         f
