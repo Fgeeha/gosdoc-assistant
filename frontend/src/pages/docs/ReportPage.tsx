@@ -106,7 +106,7 @@ export default function ReportPage() {
               { value: "info", label: `К сведению · ${count("info")}` },
             ]}
           />
-          <Space size="middle">
+          <Space size="middle" wrap>
             <Typography.Text type="secondary">
               Оценено {rated} из {findings.length}
             </Typography.Text>

@@ -185,7 +185,7 @@ export default function TablesPage() {
               />
             )}
             <MappingEditor spec={spec} sourceColumns={sourceColumns} confidence={suggestion?.confidence} origin={suggestion?.origin} onChange={setSpec} />
-            <Space>
+            <Space wrap>
               <Button disabled={!sources.length} onClick={runPreview}>
                 Предпросмотр
               </Button>

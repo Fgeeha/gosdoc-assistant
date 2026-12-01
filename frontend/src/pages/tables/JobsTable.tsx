@@ -17,6 +17,7 @@ export default function JobsTable({ jobs }: { jobs: Job[] }) {
       rowKey="id"
       size="small"
       dataSource={jobs}
+      scroll={{ x: "max-content" }}
       pagination={{ pageSize: 10 }}
       columns={[
         { title: "№", dataIndex: "id", width: 70 },

@@ -127,6 +127,7 @@ export default function OrganizationPage() {
           rowKey="date"
           size="small"
           dataSource={holidays}
+          scroll={{ x: "max-content" }}
           pagination={false}
           columns={[
             { title: "Дата", dataIndex: "date", render: (d: string) => dayjs(d).format("DD.MM.YYYY") },

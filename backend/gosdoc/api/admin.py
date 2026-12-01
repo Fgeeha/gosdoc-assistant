@@ -188,13 +188,17 @@ def list_audit(
 class ModelsOut(BaseModel):
     llm_model: str
     embeddings_model: str
+    version: str
 
 
 @router.get("/models", response_model=ModelsOut)
-def get_models(admin: User = Depends(admin_only)) -> ModelsOut:
-    """Названия моделей из настроек развёртывания — только для просмотра."""
+def get_models(request: Request, admin: User = Depends(admin_only)) -> ModelsOut:
+    """Названия моделей из настроек развёртывания и версия сервера — только для просмотра."""
     s = get_settings()
-    return ModelsOut(llm_model=s.llm_model, embeddings_model=s.embeddings_model)
+    # Версия одна на всё приложение: её задаёт create_app из метаданных пакета.
+    return ModelsOut(
+        llm_model=s.llm_model, embeddings_model=s.embeddings_model, version=request.app.version
+    )
 
 
 # --- Настройки организации и производственный календарь -------------------------

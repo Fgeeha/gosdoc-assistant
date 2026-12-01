@@ -87,6 +87,7 @@ export default function MappingEditor({ spec, sourceColumns, confidence, origin,
         size="small"
         pagination={false}
         dataSource={spec.columns}
+        scroll={{ x: "max-content" }}
         columns={[
           {
             title: "Колонка шаблона",

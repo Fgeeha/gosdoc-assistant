@@ -1,0 +1,45 @@
+/* Узкий экран (телефон): поля с фиксированной шириной не вылезают за экран,
+   широкие таблицы и переключатели прокручиваются внутри себя, а не всей страницей. */
+@media (max-width: 767px) {
+  .ant-input-affix-wrapper,
+  .ant-input,
+  .ant-input-search,
+  .ant-select,
+  .ant-picker,
+  .ant-space-item,
+  .ant-space-compact {
+    max-width: 100%;
+  }
+
+  /* Вложенный Flex иначе не уже своего содержимого и тянет страницу вширь. */
+  .ant-flex {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ant-segmented {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /* antd задаёт стили карточки селектором .ant-card .ant-card-*, поэтому та же специфичность. */
+  .ant-card .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 8px;
+  }
+
+  .ant-card .ant-card-extra {
+    margin-inline-start: 0;
+    max-width: 100%;
+  }
+
+  .ant-card .ant-card-body {
+    padding: 16px;
+  }
+
+  /* Липкая панель письма на телефоне занимает треть экрана — пусть прокручивается со страницей. */
+  .letter-toolbar {
+    position: static !important;
+  }
+}

@@ -26,7 +26,8 @@ const SHEET: CSSProperties = {
   background: "#fff",
   border: "1px solid #d9dde5",
   boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
-  padding: "48px 56px",
+  // На телефоне поля листа ужимаются, чтобы текст не превращался в узкую колонку.
+  padding: "clamp(16px, 6vw, 48px) clamp(16px, 7vw, 56px)",
   fontFamily: '"Times New Roman", Times, serif',
   fontSize: 17,
   lineHeight: 1.5,
@@ -44,8 +45,8 @@ export default function LetterPreview({ values }: { values: PreviewValues }) {
         Примерный вид текста. Бланк, шрифты и точные отступы — в сформированном DOCX.
       </Typography.Paragraph>
       <div style={SHEET}>
-        <div style={{ display: "flex", gap: 32 }}>
-          <div style={{ flex: 1 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "16px 32px" }}>
+          <div style={{ flex: "1 1 160px" }}>
             <div>
               {fmt(values.date) || "__________"} № {values.outgoing_number || "________"}
             </div>
@@ -55,7 +56,7 @@ export default function LetterPreview({ values }: { values: PreviewValues }) {
               </div>
             )}
           </div>
-          <div style={{ flex: 1 }}>
+          <div style={{ flex: "1 1 160px" }}>
             {lines(values.addressee).map((l, i) => (
               <div key={i}>{l}</div>
             ))}
@@ -75,7 +76,7 @@ export default function LetterPreview({ values }: { values: PreviewValues }) {
             {attachments.length === 1 ? attachments[0] : attachments.map((a, i) => <div key={i}>{i + 1}. {a}</div>)}
           </div>
         )}
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 32, marginTop: 36 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px 32px", marginTop: 36 }}>
           <div>{values.signer_position || <span style={{ color: "#8c8c8c" }}>должность из настроек организации</span>}</div>
           <div>{values.signer_name}</div>
         </div>

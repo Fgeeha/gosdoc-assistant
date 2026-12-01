@@ -14,7 +14,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Button, Dropdown, Layout, Menu, Result, Spin, Typography } from "antd";
+import { Button, Dropdown, Layout, Menu, Result, Spin, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, type Me } from "./api";
@@ -38,6 +38,7 @@ import UsersPage from "./pages/UsersPage";
 interface Models {
   llm_model: string;
   embeddings_model: string;
+  version: string;
 }
 
 interface Section {
@@ -121,7 +122,11 @@ export default function App() {
           setNarrow(broken);
           setCollapsed(broken);
         }}
-        style={{ borderInlineEnd: "1px solid #e6e9ef" }}
+        // На узком экране меню выезжает шторкой поверх рабочей области, а не сжимает её.
+        style={{
+          borderInlineEnd: "1px solid #e6e9ef",
+          ...(narrow && { position: "fixed", insetBlock: 0, insetInlineStart: 0, zIndex: 1001, overflowY: "auto" }),
+        }}
       >
         <Link to="/" style={{ display: "block", padding: collapsed ? "16px 0 12px" : "16px 24px 12px", textAlign: collapsed ? "center" : undefined, overflow: "hidden" }}>
           <Typography.Text strong style={{ fontSize: 18, whiteSpace: "nowrap" }}>
@@ -140,16 +145,22 @@ export default function App() {
           ]}
         />
         {isAdmin && !collapsed && models && (
-          <Typography.Text
-            type="secondary"
-            ellipsis
-            title={`Модель: ${models.llm_model}\nЭмбеддинги: ${models.embeddings_model}`}
-            style={{ display: "block", padding: "12px 24px", fontSize: 12 }}
-          >
-            Модель: {models.llm_model}
-          </Typography.Text>
+          <div style={{ padding: "12px 24px" }}>
+            <Typography.Text
+              type="secondary"
+              ellipsis
+              title={`Модель: ${models.llm_model}\nЭмбеддинги: ${models.embeddings_model}`}
+              style={{ display: "block", fontSize: 12, marginBottom: 6 }}
+            >
+              Модель: {models.llm_model}
+            </Typography.Text>
+            <Tag title="Версия сервера">v{models.version}</Tag>
+          </div>
         )}
       </Layout.Sider>
+      {narrow && !collapsed && (
+        <div role="presentation" onClick={toggleMenu} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0, 0, 0, 0.45)" }} />
+      )}
       <Layout>
         <Layout.Header style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid #e6e9ef", paddingInlineStart: 12 }}>
           <Button
@@ -172,8 +183,8 @@ export default function App() {
               ],
             }}
           >
-            <Button type="text" icon={<UserOutlined />}>
-              {me.full_name} <DownOutlined style={{ fontSize: 10 }} />
+            <Button type="text" icon={<UserOutlined />} title={me.full_name}>
+              {!narrow && me.full_name} <DownOutlined style={{ fontSize: 10 }} />
             </Button>
           </Dropdown>
         </Layout.Header>
