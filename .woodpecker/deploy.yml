@@ -4,10 +4,11 @@ steps:
     environment:
       KUBECONFIG:
         from_secret: kubeconfig
+      version: ${CI_COMMIT_TAG##v}
     commands:
       - apk add kubectl helm git
       - echo "$KUBECONFIG" > .kubeconfig
-      - helm upgrade --kubeconfig .kubeconfig --install -f deploy/helm/values-cadred.yaml -n gosdoc openkafedra deploy/helm/gosdoc --timeout 15m --set image.tag=${CI_COMMIT_TAG##v} --debug
+      - helm upgrade --kubeconfig .kubeconfig --install -f deploy/helm/values-cadred.yaml -n gosdoc openkafedra deploy/helm/gosdoc --timeout 15m --set image.tag=${version} --debug
 
     when:
       - event: [tag, manual]
