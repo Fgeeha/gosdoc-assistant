@@ -1,0 +1,13 @@
+steps:
+  - name: deploy
+    image: git.cadred.ru/cadred/alpine-prebuilt:latest
+    environment:
+      KUBECONFIG:
+        from_secret: kubeconfig
+    commands:
+      - apk add kubectl helm git
+      - echo "$KUBECONFIG" > .kubeconfig
+      - helm upgrade --kubeconfig .kubeconfig --install -f deploy/helm/values-cadred.yaml -n gosdoc openkafedra deploy/helm/gosdoc --timeout 15m --set image.tag=${CI_COMMIT_TAG} --debug
+
+    when:
+      - event: [tag, manual]
