@@ -14,7 +14,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Button, Dropdown, Layout, Menu, Result, Spin, Typography } from "antd";
+import { Button, Dropdown, Layout, Menu, Result, Spin, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, type Me } from "./api";
@@ -38,6 +38,7 @@ import UsersPage from "./pages/UsersPage";
 interface Models {
   llm_model: string;
   embeddings_model: string;
+  version: string;
 }
 
 interface Section {
@@ -144,14 +145,17 @@ export default function App() {
           ]}
         />
         {isAdmin && !collapsed && models && (
-          <Typography.Text
-            type="secondary"
-            ellipsis
-            title={`Модель: ${models.llm_model}\nЭмбеддинги: ${models.embeddings_model}`}
-            style={{ display: "block", padding: "12px 24px", fontSize: 12 }}
-          >
-            Модель: {models.llm_model}
-          </Typography.Text>
+          <div style={{ padding: "12px 24px" }}>
+            <Typography.Text
+              type="secondary"
+              ellipsis
+              title={`Модель: ${models.llm_model}\nЭмбеддинги: ${models.embeddings_model}`}
+              style={{ display: "block", fontSize: 12, marginBottom: 6 }}
+            >
+              Модель: {models.llm_model}
+            </Typography.Text>
+            <Tag title="Версия сервера">v{models.version}</Tag>
+          </div>
         )}
       </Layout.Sider>
       {narrow && !collapsed && (
