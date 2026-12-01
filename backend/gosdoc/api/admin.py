@@ -17,6 +17,7 @@ from gosdoc.core.auth import (
     new_local_user,
     validate_roles,
 )
+from gosdoc.core.config import get_settings
 from gosdoc.core.db import AuditLog, Organization, User, get_db
 from gosdoc.core.repository import OrgRepository
 from gosdoc.letters.models import Holiday
@@ -178,6 +179,21 @@ def list_audit(
     return OrgRepository(AuditLog, db, admin.organization_id).list(
         *criteria, order_by=AuditLog.id.desc(), limit=min(limit, 1000), offset=offset
     )
+
+
+# --- Модели из настроек развёртывания -------------------------------------------
+
+
+class ModelsOut(BaseModel):
+    llm_model: str
+    embeddings_model: str
+
+
+@router.get("/models", response_model=ModelsOut)
+def get_models(admin: User = Depends(admin_only)) -> ModelsOut:
+    """Названия моделей из настроек развёртывания — только для просмотра."""
+    s = get_settings()
+    return ModelsOut(llm_model=s.llm_model, embeddings_model=s.embeddings_model)
 
 
 # --- Настройки организации и производственный календарь -------------------------
