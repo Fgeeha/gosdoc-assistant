@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from gosdoc.core.audit import audit
 from gosdoc.core.config import get_settings
-from gosdoc.core.db import Job, get_db
+from gosdoc.core.db import Job, Organization, get_db
 from gosdoc.core.mlflow import MlflowClient, collect_prompts
 from gosdoc.core.queue import Enqueue, enqueue_after_commit, get_enqueue
 from gosdoc.docs_check.models import CheckReport, Finding
@@ -49,11 +49,12 @@ def reindex_npa(
 
 
 @router.post("/mlflow/sync-prompts", dependencies=[Depends(service_auth)])
-def mlflow_sync() -> dict[str, int]:
+def mlflow_sync(db: Session = Depends(get_db, scope="function")) -> dict[str, int]:
     s = get_settings()
     if not s.mlflow_url:
         raise HTTPException(409, "MLFLOW_URL не задан")
-    return {"logged": MlflowClient(s).sync(collect_prompts())}
+    settings = [o or {} for o in db.scalars(select(Organization.settings))]
+    return {"logged": MlflowClient(s).sync(collect_prompts(settings))}
 
 
 @router.get("/quality/findings", dependencies=[Depends(service_auth)])
