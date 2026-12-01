@@ -21,6 +21,7 @@ const fmt = (d: string | null) => (d ? dayjs(d).format("DD.MM.YYYY HH:mm") : "�
 export default function UsersPage({ me }: { me: Me }) {
   const { message } = App.useApp();
   const [rows, setRows] = useState<UserRow[]>([]);
+  const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<UserRow | "new" | null>(null);
   const [form] = Form.useForm();
 
@@ -61,19 +62,34 @@ export default function UsersPage({ me }: { me: Me }) {
     load();
   };
 
+  const q = query.trim().toLowerCase();
+  // Число ищется как точный ID, иначе «1» нашёл бы и 10, и 21; текст — по вхождению.
+  const shown = !q
+    ? rows
+    : /^\d+$/.test(q)
+      ? rows.filter((r) => String(r.id) === q)
+      : rows.filter((r) => [r.login, r.full_name, r.department ?? ""].some((f) => f.toLowerCase().includes(q)));
+
   return (
     <>
-      <Space style={{ marginBottom: 16 }}>
+      <Space style={{ marginBottom: 16 }} wrap>
         <Button type="primary" onClick={() => open("new")}>
           Добавить пользователя
         </Button>
+        <Input.Search
+          allowClear
+          placeholder="ID, логин, ФИО, подразделение"
+          style={{ width: 320 }}
+          onChange={(e) => setQuery(e.target.value)}
+        />
       </Space>
       <Table
         rowKey="id"
-        dataSource={rows}
+        dataSource={shown}
         pagination={{ pageSize: 20 }}
         scroll={{ x: "max-content" }}
         columns={[
+          { title: "ID", dataIndex: "id", sorter: (a, b) => a.id - b.id },
           { title: "Логин", dataIndex: "login" },
           { title: "ФИО", dataIndex: "full_name" },
           { title: "Подразделение", dataIndex: "department" },
@@ -103,7 +119,7 @@ export default function UsersPage({ me }: { me: Me }) {
       />
       <Modal
         open={editing !== null}
-        title={editing === "new" ? "Новый пользователь" : "Изменение пользователя"}
+        title={editing === "new" ? "Новый пользователь" : editing ? `Изменение пользователя (ID ${editing.id})` : ""}
         onOk={save}
         onCancel={() => setEditing(null)}
         okText="Сохранить"
@@ -111,7 +127,7 @@ export default function UsersPage({ me }: { me: Me }) {
       >
         <Form form={form} layout="vertical">
           <Form.Item name="login" label="Логин" rules={[{ required: true, pattern: /^[A-Za-z0-9._-]+$/, message: "Латиница, цифры, . _ -" }]}>
-            <Input disabled={editing !== "new"} />
+            <Input disabled={editing !== "new" && editing?.auth_source !== "local"} />
           </Form.Item>
           <Form.Item name="full_name" label="ФИО" rules={[{ required: true }]}>
             <Input />

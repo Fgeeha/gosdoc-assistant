@@ -179,6 +179,39 @@ def test_admin_patch_validates_and_disables(client: TestClient, make_user: MakeU
     assert target_client.get("/api/auth/me").status_code == 401  # сессии отозваны
 
 
+def test_admin_renames_user(
+    client: TestClient, make_user: MakeUser, sessions: sessionmaker[Session]
+) -> None:
+    target, other, ad_user = make_user(), make_user(), make_user()
+    with sessions.begin() as db:
+        db.get_one(User, ad_user.id).auth_source = "ldap"
+    login(client, make_user(roles=["sys_admin"]).login)
+
+    url = f"/api/admin/users/{target.id}"
+    assert client.patch(url, json={"login": None}).status_code == 422
+    assert client.patch(url, json={"login": "плохой логин"}).status_code == 422
+    assert client.patch(url, json={"login": other.login.upper()}).status_code == 409
+    r = client.patch(f"/api/admin/users/{ad_user.id}", json={"login": f"ad.{ad_user.id}"})
+    assert r.status_code == 400
+    new_login = f"Renamed.{target.id}"
+    r = client.patch(url, json={"login": new_login})
+    assert r.status_code == 200, r.text
+    assert r.json()["login"] == new_login
+    with sessions() as db:
+        entry = db.scalars(
+            select(AuditLog)
+            .where(AuditLog.action == "user.updated", AuditLog.object_id == str(target.id))
+            .order_by(AuditLog.id.desc())
+        ).first()
+    assert entry is not None
+    assert entry.details["old_login"] == target.login and entry.details["login"] == new_login
+
+    client.post("/api/auth/logout")
+    bad = {"login": target.login, "password": PASSWORD}
+    assert client.post("/api/auth/login", json=bad).status_code == 401
+    login(client, new_login)  # входит под новым логином со старым паролем
+
+
 def test_manager_sees_only_own_department(client: TestClient, make_user: MakeUser) -> None:
     owner = make_user(department="Отдел А")
     login(client, owner.login)
