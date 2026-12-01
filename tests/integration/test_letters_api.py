@@ -35,14 +35,21 @@ def prompts() -> list[str]:
 
 
 @pytest.fixture
+def systems() -> list[str]:
+    return []
+
+
+@pytest.fixture
 def letters_client(
-    client: TestClient, sessions: sessionmaker[Session], prompts: list[str]
+    client: TestClient, sessions: sessionmaker[Session], prompts: list[str], systems: list[str]
 ) -> TestClient:
     app = client.app
     storage = app.dependency_overrides[get_storage]()  # type: ignore[attr-defined]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        prompts.append(json.loads(request.content)["messages"][1]["content"])
+        messages = json.loads(request.content)["messages"]
+        systems.append(messages[0]["content"])
+        prompts.append(messages[1]["content"])
         content = "Черновик:\n" + json.dumps(DRAFT, ensure_ascii=False)
         return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
@@ -231,3 +238,61 @@ def test_sandbox_does_not_save(
     version = saved["versions"][0]
     assert version["body"]["paragraphs"] == ["Отредактированный ответ."]
     assert version["author_id"] is not None
+
+
+def test_letter_prompt_override(
+    letters_client: TestClient, make_user: MakeUser, systems: list[str]
+) -> None:
+    c = letters_client
+    admin = make_user(roles=["sys_admin", "user"], org_id=7)
+    author = make_user(org_id=7)
+    other = make_user(org_id=8)
+    url = "/api/admin/letter-prompts/citizen_reply"
+
+    login(c, author.login)
+    assert c.get("/api/admin/letter-prompts").status_code == 403
+    assert c.put(url, json={"system": "x"}).status_code == 403
+
+    login(c, admin.login)
+    items = {p["type"]: p for p in c.get("/api/admin/letter-prompts").json()}
+    default = items["citizen_reply"]
+    assert not default["custom"] and default["system"] == default["default"]
+    assert c.put("/api/admin/letter-prompts/nope", json={"system": "x"}).status_code == 404
+    assert c.put(url, json={"system": "   "}).status_code == 400
+
+    r = c.put(url, json={"system": "Пиши тепло и коротко. {не плейсхолдер}"})
+    assert r.status_code == 200, r.text
+    custom = r.json()
+    assert custom["custom"] and custom["version"].startswith(default["version"] + "+org-")
+    audit = c.get("/api/admin/audit", params={"action": "letters.prompt_updated"}).json()
+    assert audit[0]["object_id"] == "citizen_reply"
+
+    login(c, author.login)
+    letter = new_letter(c)
+    assert systems[-1] == "Пиши тепло и коротко. {не плейсхолдер}"
+    assert letter["versions"][0]["meta"]["prompt_version"] == custom["version"]
+
+    # Правка одной организации не влияет на другую.
+    login(c, other.login)
+    new_letter(c)
+    assert systems[-1] == default["default"]
+
+    # Сохранение реквизитов организации не затирает правку промпта.
+    login(c, admin.login)
+    assert c.put("/api/admin/organization", json={"signer_name": "И.И. Иванов"}).status_code == 200
+    assert {p["type"]: p for p in c.get("/api/admin/letter-prompts").json()}["citizen_reply"][
+        "custom"
+    ]
+
+    # Текст, совпадающий со стандартным, и явный сброс возвращают файловую версию;
+    # повторный сброс в журнал не пишется.
+    assert not c.put(url, json={"system": default["default"]}).json()["custom"]
+    c.put(url, json={"system": "Другой тон"})
+    reset = c.delete(url).json()
+    assert not reset["custom"] and reset["version"] == default["version"]
+    resets = c.get("/api/admin/audit", params={"action": "letters.prompt_reset"}).json()
+    c.delete(url)
+    assert len(c.get("/api/admin/audit", params={"action": "letters.prompt_reset"}).json()) == len(
+        resets
+    )
+    assert audit[0]["details"]["system"] == "Пиши тепло и коротко. {не плейсхолдер}"

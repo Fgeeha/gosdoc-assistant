@@ -276,7 +276,13 @@ def create_letter(
     if body.body is not None:
         draft, meta, author_id = body.body.model_dump(), {"source": "ready_text"}, user.id
     else:
-        draft, meta = service.draft_body(llm, body.type, body.description, incoming)
+        draft, meta = service.draft_body(
+            llm,
+            body.type,
+            body.description,
+            incoming,
+            service.org_settings(db, user.organization_id),
+        )
     db.add(
         LetterVersion(letter_id=letter.id, version=1, body=draft, author_id=author_id, meta=meta)
     )
@@ -310,8 +316,9 @@ def sandbox(
     incoming = body.incoming_text or _incoming_text(db, user, storage, body.incoming_file_id)
     letter = _transient(user, body.type, body)
     letter.deadline = service.compute_deadline(db, body.type, letter.requisites)
-    draft, meta = service.draft_body(llm, body.type, body.description, incoming)
-    checks = service.run_checks(letter, draft, service.org_settings(db, user.organization_id))
+    settings = service.org_settings(db, user.organization_id)
+    draft, meta = service.draft_body(llm, body.type, body.description, incoming, settings)
+    checks = service.run_checks(letter, draft, settings)
     audit_request(db, request, user, "letters.sandbox", details={"type": body.type, **meta})
     return {"body": draft, "meta": meta, "checks": dataclasses.asdict(checks)}
 
