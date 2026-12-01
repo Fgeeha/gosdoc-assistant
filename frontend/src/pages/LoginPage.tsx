@@ -1,10 +1,12 @@
-import { Alert, Button, Card, Form, Input, Typography } from "antd";
+import { Alert, Button, Card, Form, Input, theme, Typography } from "antd";
 import { useState } from "react";
 import { api, type Me } from "../api";
+import { ThemeToggle } from "../theme";
 
 export default function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
+  const { token } = theme.useToken();
 
   const submit = async (values: { login: string; password: string }) => {
     setLoading(true);
@@ -19,7 +21,10 @@ export default function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
   };
 
   return (
-    <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", background: "#f0f2f5", padding: 16 }}>
+    <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", background: token.colorBgLayout, padding: 16 }}>
+      <div style={{ position: "fixed", top: 12, right: 12 }}>
+        <ThemeToggle />
+      </div>
       <Card style={{ width: "100%", maxWidth: 380 }}>
         <Typography.Title level={3} style={{ textAlign: "center" }}>
           ГосДок Ассистент
