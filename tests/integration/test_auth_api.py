@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -214,4 +215,5 @@ def test_admin_sees_models(client: TestClient, make_user: MakeUser) -> None:
     assert client.get("/api/admin/models").json() == {
         "llm_model": s.llm_model,
         "embeddings_model": s.embeddings_model,
+        "version": version("gosdoc"),
     }

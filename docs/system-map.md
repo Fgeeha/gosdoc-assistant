@@ -241,7 +241,7 @@ flowchart LR
 | Пользователи | `pages/UsersPage.tsx` | `/api/admin/users` | `api/admin.py` |
 | Организация | `pages/OrganizationPage.tsx` | `/api/admin/organization`, `/api/admin/holidays`, `/api/letter-blanks` | `api/admin.py`, `letters/` |
 | Журнал действий | `pages/AuditPage.tsx` | `/api/admin/audit` | `api/admin.py`, `core/audit.py` |
-| Подпись «Модель» в меню (только администратор системы) | `App.tsx` | `/api/admin/models` | `api/admin.py` — названия моделей из настроек |
+| Подпись «Модель» и тег версии сервера в меню (только администратор системы) | `App.tsx` | `/api/admin/models` | `api/admin.py` — названия моделей из настроек, версия приложения |
 
 Пути экранов — относительно `frontend/src/`, логики — относительно
 `backend/gosdoc/`. Все запросы интерфейса идут через `frontend/src/api.ts`.

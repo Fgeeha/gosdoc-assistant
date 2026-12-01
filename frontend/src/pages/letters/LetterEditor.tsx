@@ -161,7 +161,7 @@ export default function LetterEditor({ me }: { me: Me }) {
       <Link to="/letters">
         <ArrowLeftOutlined /> К списку писем
       </Link>
-      <Flex justify="space-between" align="center" gap={16} wrap style={{ position: "sticky", top: 0, zIndex: 10, background: "#f3f5f8", padding: "8px 0" }}>
+      <Flex className="letter-toolbar" justify="space-between" align="center" gap={16} wrap style={{ position: "sticky", top: 0, zIndex: 10, background: "#f3f5f8", padding: "8px 0" }}>
         <Space wrap>
           <Typography.Title level={4} style={{ margin: 0 }}>
             Письмо № {letter.id}

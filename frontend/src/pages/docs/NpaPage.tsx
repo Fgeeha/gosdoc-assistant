@@ -125,6 +125,7 @@ export default function NpaPage({ me }: { me: Me }) {
           rowKey="id"
           size="small"
           dataSource={shown}
+          scroll={{ x: "max-content" }}
           expandable={{
             rowExpandable: (a) => a.editions.length > 1,
             expandedRowRender: (a) => (

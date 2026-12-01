@@ -19,8 +19,8 @@ export default function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
   };
 
   return (
-    <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", background: "#f0f2f5" }}>
-      <Card style={{ width: 380 }}>
+    <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", background: "#f0f2f5", padding: 16 }}>
+      <Card style={{ width: "100%", maxWidth: 380 }}>
         <Typography.Title level={3} style={{ textAlign: "center" }}>
           ГосДок Ассистент
         </Typography.Title>
