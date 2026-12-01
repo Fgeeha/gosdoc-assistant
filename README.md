@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Fgeeha/gosdoc-assistant/actions/workflows/ci.yml"><img src="https://github.com/Fgeeha/gosdoc-assistant/actions/workflows/ci.yml/badge.svg?branch=Master" alt="CI"></a>
-  <a href="https://github.com/Fgeeha/gosdoc-assistant/releases/tag/v0.4.2"><img src="https://img.shields.io/badge/версия-0.4.2-13203A" alt="Версия 0.4.2"></a>
+  <a href="https://github.com/Fgeeha/gosdoc-assistant/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/версия-0.4.3-13203A" alt="Версия 0.4.3"></a>
   <img src="https://img.shields.io/badge/контур-закрытый-E3A72F" alt="Закрытый контур">
 </p>
 
@@ -167,7 +167,7 @@ tests/            unit, integration, fixtures
 
 </details>
 
-## Ограничения версии 0.4.2
+## Ограничения версии 0.4.3
 
 - Сборка образов на Astra Linux и РЕД ОС, интеграция с Milvus, MLFlow,
   Evidently и Loki на реальных сервисах ещё не проверены.
