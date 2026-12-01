@@ -44,10 +44,10 @@ k3s ставится с настройками по умолчанию: ingress-
 
 ```bash
 git clone git@github.com:Fgeeha/gosdoc-assistant.git && cd gosdoc-assistant
-git checkout v0.4.3                              # нужная версия
-make images IMAGE_TAG=0.4.3                      # три образа на Astra Linux
-docker save gosdoc-api:0.4.3 gosdoc-worker:0.4.3 gosdoc-frontend:0.4.3 \
-  | gzip > gosdoc-images-0.4.3.tar.gz            # около 400 МБ
+git checkout v0.4.4                              # нужная версия
+make images IMAGE_TAG=0.4.4                      # три образа на Astra Linux
+docker save gosdoc-api:0.4.4 gosdoc-worker:0.4.4 gosdoc-frontend:0.4.4 \
+  | gzip > gosdoc-images-0.4.4.tar.gz            # около 400 МБ
 ```
 
 Зеркала PyPI, npm и образа Node.js задаются переменными `PIP_INDEX_URL`,
@@ -57,7 +57,7 @@ docker save gosdoc-api:0.4.3 gosdoc-worker:0.4.3 gosdoc-frontend:0.4.3 \
 `tools/`):
 
 ```bash
-gunzip -c gosdoc-images-0.4.3.tar.gz | k3s ctr images import -
+gunzip -c gosdoc-images-0.4.4.tar.gz | k3s ctr images import -
 k3s ctr images ls -q | grep gosdoc               # три строки
 ```
 
@@ -118,7 +118,7 @@ kubectl get pods -w                              # ждать Running у все�
 
 ```bash
 helm upgrade --install gosdoc deploy/helm/gosdoc -n gosdoc \
-  -f deploy/k3s/values.yaml --set image.tag=0.4.3 \
+  -f deploy/k3s/values.yaml --set image.tag=0.4.4 \
   --set config.LLM_BASE_URL=http://<адрес LLM>/v1 \
   --set config.LLM_MODEL=<модель> \
   --set config.EMBEDDINGS_MODEL=<модель эмбеддингов> \
