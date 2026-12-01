@@ -1,0 +1,14 @@
+matrix:
+  image:
+    - api
+    - worker
+    - frontend
+
+steps:
+  - name: sync
+    image: docker
+    commands:
+      - until $(docker manifest inspect ghcr.io/fgeeha/gosdoc-${image}:${CI_COMMIT_TAG}); do sleep 1; done
+
+when:
+  - event: [tag, manual]

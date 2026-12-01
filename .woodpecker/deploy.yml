@@ -11,3 +11,6 @@ steps:
 
     when:
       - event: [tag, manual]
+
+depends_on:
+  - sync
