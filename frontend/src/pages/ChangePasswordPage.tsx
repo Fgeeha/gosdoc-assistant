@@ -22,7 +22,7 @@ export default function ChangePasswordPage({ forced, onDone }: { forced?: boolea
 
   return (
     <div style={{ display: "grid", placeItems: "center", minHeight: forced ? "100vh" : undefined }}>
-      <Card title="Смена пароля" style={{ width: 420 }}>
+      <Card title="Смена пароля" style={{ width: "100%", maxWidth: 420 }}>
         {forced && (
           <Alert type="info" showIcon style={{ marginBottom: 16 }}
             title="Перед началом работы нужно заменить временный пароль на свой." />

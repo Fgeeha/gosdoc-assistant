@@ -72,6 +72,7 @@ export default function UsersPage({ me }: { me: Me }) {
         rowKey="id"
         dataSource={rows}
         pagination={{ pageSize: 20 }}
+        scroll={{ x: "max-content" }}
         columns={[
           { title: "Логин", dataIndex: "login" },
           { title: "ФИО", dataIndex: "full_name" },

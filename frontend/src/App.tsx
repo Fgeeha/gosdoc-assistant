@@ -121,7 +121,11 @@ export default function App() {
           setNarrow(broken);
           setCollapsed(broken);
         }}
-        style={{ borderInlineEnd: "1px solid #e6e9ef" }}
+        // На узком экране меню выезжает шторкой поверх рабочей области, а не сжимает её.
+        style={{
+          borderInlineEnd: "1px solid #e6e9ef",
+          ...(narrow && { position: "fixed", insetBlock: 0, insetInlineStart: 0, zIndex: 1001, overflowY: "auto" }),
+        }}
       >
         <Link to="/" style={{ display: "block", padding: collapsed ? "16px 0 12px" : "16px 24px 12px", textAlign: collapsed ? "center" : undefined, overflow: "hidden" }}>
           <Typography.Text strong style={{ fontSize: 18, whiteSpace: "nowrap" }}>
@@ -150,6 +154,9 @@ export default function App() {
           </Typography.Text>
         )}
       </Layout.Sider>
+      {narrow && !collapsed && (
+        <div role="presentation" onClick={toggleMenu} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0, 0, 0, 0.45)" }} />
+      )}
       <Layout>
         <Layout.Header style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid #e6e9ef", paddingInlineStart: 12 }}>
           <Button
@@ -172,8 +179,8 @@ export default function App() {
               ],
             }}
           >
-            <Button type="text" icon={<UserOutlined />}>
-              {me.full_name} <DownOutlined style={{ fontSize: 10 }} />
+            <Button type="text" icon={<UserOutlined />} title={me.full_name}>
+              {!narrow && me.full_name} <DownOutlined style={{ fontSize: 10 }} />
             </Button>
           </Dropdown>
         </Layout.Header>
