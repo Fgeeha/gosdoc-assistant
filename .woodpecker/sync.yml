@@ -10,7 +10,7 @@ steps:
     environment:
       version: ${CI_COMMIT_TAG##v}
     commands:
-      - until $(docker manifest inspect ghcr.io/fgeeha/gosdoc-${image}:$version); do sleep 1; done
+      - until $(docker manifest inspect ghcr.io/fgeeha/gosdoc-${image}:$version > /dev/null); do sleep 1; done
 
 when:
   - event: [tag, manual]
