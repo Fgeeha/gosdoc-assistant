@@ -17,9 +17,11 @@ from gosdoc.core.auth import (
     new_local_user,
     validate_roles,
 )
+from gosdoc.core.config import get_settings
 from gosdoc.core.db import AuditLog, Organization, User, get_db
 from gosdoc.core.repository import OrgRepository
 from gosdoc.letters.models import Holiday
+from gosdoc.letters.service import letter_types, system_prompt, with_system_prompt
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 admin_only = require_roles("sys_admin")
@@ -180,6 +182,21 @@ def list_audit(
     )
 
 
+# --- Модели из настроек развёртывания -------------------------------------------
+
+
+class ModelsOut(BaseModel):
+    llm_model: str
+    embeddings_model: str
+
+
+@router.get("/models", response_model=ModelsOut)
+def get_models(admin: User = Depends(admin_only)) -> ModelsOut:
+    """Названия моделей из настроек развёртывания — только для просмотра."""
+    s = get_settings()
+    return ModelsOut(llm_model=s.llm_model, embeddings_model=s.embeddings_model)
+
+
 # --- Настройки организации и производственный календарь -------------------------
 
 
@@ -223,8 +240,10 @@ class HolidayOut(HolidayIn):
     model_config = {"from_attributes": True}
 
 
-def _org(db: Session, admin: User) -> Organization:
-    org = db.get(Organization, admin.organization_id)
+def _org(db: Session, admin: User, lock: bool = False) -> Organization:
+    # Пишущие ручки блокируют строку: настройки сохраняются целиком, без блокировки
+    # одновременные правки реквизитов и промптов затирали бы друг друга.
+    org = db.get(Organization, admin.organization_id, with_for_update=lock)
     if org is None:
         raise HTTPException(404, "Организация не найдена")
     return org
@@ -250,7 +269,7 @@ def update_organization(
     db: Session = Depends(get_db, scope="function"),
     admin: User = Depends(admin_only),
 ) -> OrgOut:
-    org = _org(db, admin)
+    org = _org(db, admin, lock=True)
     org.settings = {**(org.settings or {}), **body.model_dump()}
     audit_request(
         db,
@@ -305,3 +324,99 @@ def delete_holiday(
             "calendar.updated",
             details={"date": day.isoformat(), "removed": True},
         )
+
+
+# --- Системные промпты писем ------------------------------------------------------
+# Правится только системная часть: тон, стиль, запреты. Пользовательская часть с
+# плейсхолдерами и форматом JSON остаётся в prompts/<тип>.yaml.
+
+MAX_PROMPT_CHARS = 8000
+
+
+class LetterPromptOut(BaseModel):
+    type: str
+    name: str
+    default: str
+    system: str
+    custom: bool
+    version: str
+
+
+class LetterPromptIn(BaseModel):
+    system: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
+
+
+def _letter_type(letter_type: str) -> dict[str, Any]:
+    cfg = letter_types().get(letter_type)
+    if cfg is None:
+        raise HTTPException(404, "Неизвестный тип письма")
+    return cfg
+
+
+def _prompt_out(letter_type: str, settings: dict[str, Any]) -> LetterPromptOut:
+    cfg = letter_types()[letter_type]
+    prompt = system_prompt(letter_type, settings)
+    return LetterPromptOut(
+        type=letter_type,
+        name=cfg["name"],
+        default=cfg["system"],
+        system=prompt.text,
+        custom=prompt.custom,
+        version=prompt.version,
+    )
+
+
+def _set_letter_prompt(
+    db: Session, request: Request, admin: User, letter_type: str, text: str | None
+) -> LetterPromptOut:
+    """Сохраняет правку (text=None — сброс); журнал пишется только при изменении."""
+    _letter_type(letter_type)
+    org = _org(db, admin, lock=True)
+    before = system_prompt(letter_type, org.settings or {})
+    # JSONB: новый объект, иначе SQLAlchemy не заметит изменения.
+    org.settings = with_system_prompt(org.settings or {}, letter_type, text)
+    out = _prompt_out(letter_type, org.settings)
+    if out.version != before.version:
+        audit_request(
+            db,
+            request,
+            admin,
+            "letters.prompt_updated" if out.custom else "letters.prompt_reset",
+            object_type="letter_prompt",
+            object_id=letter_type,
+            # Полный текст — чтобы версию из письма можно было восстановить по журналу.
+            details={"prompt_version": out.version, "system": out.system if out.custom else ""},
+        )
+    return out
+
+
+@router.get("/letter-prompts", response_model=list[LetterPromptOut])
+def list_letter_prompts(
+    db: Session = Depends(get_db, scope="function"), admin: User = Depends(admin_only)
+) -> list[LetterPromptOut]:
+    settings = _org(db, admin).settings or {}
+    return [_prompt_out(t, settings) for t in letter_types()]
+
+
+@router.put("/letter-prompts/{letter_type}", response_model=LetterPromptOut)
+def update_letter_prompt(
+    letter_type: str,
+    body: LetterPromptIn,
+    request: Request,
+    db: Session = Depends(get_db, scope="function"),
+    admin: User = Depends(admin_only),
+) -> LetterPromptOut:
+    text = body.system.strip()
+    if not text:
+        raise HTTPException(400, "Промпт не может быть пустым")
+    return _set_letter_prompt(db, request, admin, letter_type, text)
+
+
+@router.delete("/letter-prompts/{letter_type}", response_model=LetterPromptOut)
+def reset_letter_prompt(
+    letter_type: str,
+    request: Request,
+    db: Session = Depends(get_db, scope="function"),
+    admin: User = Depends(admin_only),
+) -> LetterPromptOut:
+    return _set_letter_prompt(db, request, admin, letter_type, None)

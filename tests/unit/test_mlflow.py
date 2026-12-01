@@ -35,3 +35,12 @@ def test_sync_logs_each_prompt_version_once() -> None:
     )
     assert client.sync(prompts) == len(prompts)
     assert client.sync(prompts) == 0  # повторный запуск ничего не дублирует
+
+
+def test_collect_prompts_includes_org_overrides() -> None:
+    base = [p for p in collect_prompts() if p.module == "letters"]
+    custom = {"letter_prompts": {"cover": "Пиши коротко."}}
+    letters = [p for p in collect_prompts([custom, custom, {}]) if p.module == "letters"]
+    extra = [p for p in letters if "+org-" in p.version]
+    assert len(letters) == len(base) + 1  # повторы и организации без правок не дублируются
+    assert extra[0].version.startswith("cover-") and extra[0].text.startswith("Пиши коротко.")

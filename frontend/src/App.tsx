@@ -35,6 +35,11 @@ import OrganizationPage from "./pages/OrganizationPage";
 import TablesPage from "./pages/tables/TablesPage";
 import UsersPage from "./pages/UsersPage";
 
+interface Models {
+  llm_model: string;
+  embeddings_model: string;
+}
+
 interface Section {
   key: string;
   title: string;
@@ -63,6 +68,7 @@ const toItems = (sections: Section[]) =>
 export default function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [narrow, setNarrow] = useState(false);
+  const [models, setModels] = useState<Models | null>(null);
   // При каждом открытии меню развёрнуто; свернуть можно кнопкой в шапке.
   const [collapsed, setCollapsed] = useState(false);
   const { pathname } = useLocation();
@@ -79,11 +85,17 @@ export default function App() {
     if (narrow) setCollapsed(true);
   }, [pathname, narrow]);
 
+  const isAdmin = !!me?.roles.includes("sys_admin");
+  useEffect(() => {
+    if (!isAdmin) return;
+    // Подпись справочная: если не загрузилась, меню просто остаётся без неё.
+    api<Models>("/admin/models").then(setModels, () => setModels(null));
+  }, [isAdmin]);
+
   if (me === undefined) return <Spin fullscreen />;
   if (me === null) return <LoginPage onLogin={setMe} />;
   if (me.must_change_password) return <ChangePasswordPage forced onDone={() => setMe(null)} />;
 
-  const isAdmin = me.roles.includes("sys_admin");
   const sections = isAdmin ? [...WORK, ...ADMIN] : WORK;
   // Вложенные адреса (/letters/12, /check/7) подсвечивают свой раздел.
   const current = sections.find((s) => s.key !== "/" && (pathname === s.key || pathname.startsWith(`${s.key}/`))) ?? (pathname === "/" ? WORK[0] : undefined);
@@ -127,6 +139,16 @@ export default function App() {
             ...(isAdmin && !collapsed ? [{ type: "group" as const, label: "Администрирование", children: toItems(ADMIN) }] : []),
           ]}
         />
+        {isAdmin && !collapsed && models && (
+          <Typography.Text
+            type="secondary"
+            ellipsis
+            title={`Модель: ${models.llm_model}\nЭмбеддинги: ${models.embeddings_model}`}
+            style={{ display: "block", padding: "12px 24px", fontSize: 12 }}
+          >
+            Модель: {models.llm_model}
+          </Typography.Text>
+        )}
       </Layout.Sider>
       <Layout>
         <Layout.Header style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid #e6e9ef", paddingInlineStart: 12 }}>

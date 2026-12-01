@@ -6,6 +6,7 @@
 """
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,16 +25,19 @@ class PromptVersion:
     text: str
 
 
-def collect_prompts() -> list[PromptVersion]:
+def collect_prompts(org_settings: Iterable[dict[str, Any]] = ()) -> list[PromptVersion]:
+    """Промпты из файлов и правки системных промптов писем из настроек организаций."""
     from gosdoc.docs_check.checker import _prompt
-    from gosdoc.letters.service import letter_types
+    from gosdoc.letters.service import letter_types, system_prompt
     from gosdoc.tables.mapping import _PROMPT, PROMPT_VERSION
 
     out = [PromptVersion("tables", PROMPT_VERSION, _PROMPT)]
-    out += [
-        PromptVersion("letters", cfg["version"], cfg["system"] + "\n" + cfg["user"])
-        for cfg in letter_types().values()
-    ]
+    letters: dict[str, PromptVersion] = {}
+    for settings in [{}, *org_settings]:
+        for letter_type, cfg in letter_types().items():
+            sp = system_prompt(letter_type, settings)
+            letters[sp.version] = PromptVersion("letters", sp.version, sp.text + "\n" + cfg["user"])
+    out += letters.values()
     p = _prompt()
     out.append(PromptVersion("docs_check", p["version"], p["system"] + "\n" + p["user"]))
     return out

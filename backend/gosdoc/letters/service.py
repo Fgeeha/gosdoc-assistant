@@ -1,5 +1,6 @@
 """Логика писем: черновик текста от модели, реквизиты, проверки, DOCX и PDF."""
 
+import hashlib
 import json
 import logging
 import re
@@ -56,19 +57,57 @@ def _clean_body(raw: Any, fallback: dict[str, Any]) -> dict[str, Any]:
     return body
 
 
+@dataclass(frozen=True)
+class SystemPrompt:
+    text: str
+    version: str
+    custom: bool
+
+
+def system_prompt(letter_type: str, settings: dict[str, Any]) -> SystemPrompt:
+    """Системная часть промпта и её версия с учётом правки администратора организации.
+
+    Пользовательская часть (плейсхолдеры, формат JSON) правке не подлежит.
+    """
+    cfg = letter_types()[letter_type]
+    custom = (settings.get("letter_prompts") or {}).get(letter_type)
+    if not custom:
+        return SystemPrompt(cfg["system"], cfg["version"], custom=False)
+    sha = hashlib.sha256(custom.encode()).hexdigest()[:8]
+    return SystemPrompt(custom, f"{cfg['version']}+org-{sha}", custom=True)
+
+
+def with_system_prompt(
+    settings: dict[str, Any], letter_type: str, text: str | None
+) -> dict[str, Any]:
+    """Новые настройки организации с правкой промпта; None или стандартный текст — сброс."""
+    prompts = dict(settings.get("letter_prompts") or {})
+    if text is None or text.strip() == letter_types()[letter_type]["system"].strip():
+        prompts.pop(letter_type, None)
+    else:
+        prompts[letter_type] = text
+    return {**settings, "letter_prompts": prompts}
+
+
 def draft_body(
-    llm: LLMClient, letter_type: str, description: str, incoming: str
+    llm: LLMClient,
+    letter_type: str,
+    description: str,
+    incoming: str,
+    settings: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Смысловые блоки письма от модели. При сбое — шаблон структуры с пометками."""
     cfg = letter_types()[letter_type]
-    meta: dict[str, Any] = {"prompt_version": cfg["version"], "model_name": llm.s.llm_model}
+    prompt = system_prompt(letter_type, settings)
+    system, version = prompt.text, prompt.version
+    meta: dict[str, Any] = {"prompt_version": version, "model_name": llm.s.llm_model}
     user = cfg["user"].format(
         description=description.strip() or "—",
         incoming=incoming[:MAX_INCOMING_CHARS].strip() or "—",
     )
     try:
         answer = llm.chat(
-            [{"role": "system", "content": cfg["system"]}, {"role": "user", "content": user}]
+            [{"role": "system", "content": system}, {"role": "user", "content": user}]
         )
         raw = json.loads(answer[answer.find("{") : answer.rfind("}") + 1] or "{}")
     except (httpx.HTTPError, ValueError, KeyError) as e:

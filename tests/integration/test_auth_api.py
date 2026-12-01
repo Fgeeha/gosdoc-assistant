@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from gosdoc.core.config import Settings
+from gosdoc.core.config import Settings, get_settings
 from gosdoc.core.db import AuditLog, StoredFile, User
 from gosdoc.core.files import cleanup_expired_files, save_file
 from gosdoc.core.storage import LocalStorage
@@ -203,3 +203,15 @@ def test_rollback_after_upload_removes_content(
         assert storage.list("1/")
         raise RuntimeError("сбой после сохранения")
     assert storage.list("1/") == []
+
+
+def test_admin_sees_models(client: TestClient, make_user: MakeUser) -> None:
+    login(client, make_user().login)
+    assert client.get("/api/admin/models").status_code == 403
+    client.post("/api/auth/logout")
+    login(client, make_user(roles=["sys_admin"]).login)
+    s = get_settings()
+    assert client.get("/api/admin/models").json() == {
+        "llm_model": s.llm_model,
+        "embeddings_model": s.embeddings_model,
+    }
