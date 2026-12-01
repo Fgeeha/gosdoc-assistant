@@ -14,7 +14,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Button, Dropdown, Layout, Menu, Result, Spin, Tag, Typography } from "antd";
+import { Button, Dropdown, Layout, Menu, Result, Spin, Tag, theme, Typography } from "antd";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, type Me } from "./api";
@@ -34,6 +34,7 @@ import SandboxPage from "./pages/letters/SandboxPage";
 import OrganizationPage from "./pages/OrganizationPage";
 import TablesPage from "./pages/tables/TablesPage";
 import UsersPage from "./pages/UsersPage";
+import { ThemeToggle } from "./theme";
 
 interface Models {
   llm_model: string;
@@ -73,6 +74,7 @@ export default function App() {
   // При каждом открытии меню развёрнуто; свернуть можно кнопкой в шапке.
   const [collapsed, setCollapsed] = useState(false);
   const { pathname } = useLocation();
+  const { token } = theme.useToken();
   const navigate = useNavigate();
 
   const reload = useCallback(() => {
@@ -124,7 +126,7 @@ export default function App() {
         }}
         // На узком экране меню выезжает шторкой поверх рабочей области, а не сжимает её.
         style={{
-          borderInlineEnd: "1px solid #e6e9ef",
+          borderInlineEnd: `1px solid ${token.colorBorderSecondary}`,
           ...(narrow && { position: "fixed", insetBlock: 0, insetInlineStart: 0, zIndex: 1001, overflowY: "auto" }),
         }}
       >
@@ -162,7 +164,7 @@ export default function App() {
         <div role="presentation" onClick={toggleMenu} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0, 0, 0, 0.45)" }} />
       )}
       <Layout>
-        <Layout.Header style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid #e6e9ef", paddingInlineStart: 12 }}>
+        <Layout.Header style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: `1px solid ${token.colorBorderSecondary}`, paddingInlineStart: 12 }}>
           <Button
             type="text"
             icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
@@ -173,6 +175,7 @@ export default function App() {
           <Typography.Title level={4} style={{ margin: 0, flex: 1 }} ellipsis>
             {current?.title ?? EXTRA_TITLES[pathname] ?? ""}
           </Typography.Title>
+          <ThemeToggle />
           <Dropdown
             trigger={["click"]}
             menu={{

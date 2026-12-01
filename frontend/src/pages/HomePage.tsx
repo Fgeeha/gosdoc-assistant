@@ -1,5 +1,5 @@
 import { FileSearchOutlined, MailOutlined, TableOutlined } from "@ant-design/icons";
-import { Button, Card, Col, Empty, Flex, Row, Skeleton, Tag, Typography } from "antd";
+import { Button, Card, Col, Empty, Flex, Row, Skeleton, Tag, theme, Typography } from "antd";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
@@ -21,6 +21,7 @@ function Rows<T>({ items, empty, render }: { items: T[] | null; empty: ReactNode
 }
 
 export default function HomePage() {
+  const { token } = theme.useToken();
   const navigate = useNavigate();
   const [letters, setLetters] = useState<Letter[] | null>(null);
   const [checks, setChecks] = useState<CheckJob[] | null>(null);
@@ -45,7 +46,7 @@ export default function HomePage() {
             <Link to={m.to} style={{ display: "block", height: "100%" }}>
             <Card hoverable style={{ height: "100%" }}>
               <Flex gap={16} align="start">
-                <span style={{ fontSize: 28, color: "#1d4f91" }}>{m.icon}</span>
+                <span style={{ fontSize: 28, color: token.colorPrimary }}>{m.icon}</span>
                 <div>
                   <Typography.Title level={5} style={{ margin: 0 }}>
                     {m.title}

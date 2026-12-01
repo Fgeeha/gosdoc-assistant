@@ -2,11 +2,12 @@
 
 import re
 from datetime import date, datetime
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from gosdoc.api.deps import audit_request, check_new_password, require_roles
@@ -26,6 +27,19 @@ from gosdoc.letters.service import letter_types, system_prompt, with_system_prom
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 admin_only = require_roles("sys_admin")
 
+Login = Annotated[str, Field(min_length=2, max_length=100, pattern=r"^[A-Za-z0-9._-]+$")]
+LOGIN_TAKEN = "Пользователь с таким логином уже есть"
+
+
+def ensure_login_free(db: Session, login: str, user_id: int | None = None) -> None:
+    """Логин уникален во всей системе без учёта регистра, а не в организации, поэтому
+    проверка без фильтра по организации (ADR-0006): раскрывается только факт занятости."""
+    query = select(User.id).where(func.lower(User.login) == login.lower())
+    if user_id is not None:
+        query = query.where(User.id != user_id)
+    if db.scalar(query):
+        raise HTTPException(409, LOGIN_TAKEN)
+
 
 class UserOut(BaseModel):
     id: int
@@ -42,7 +56,7 @@ class UserOut(BaseModel):
 
 
 class UserCreate(BaseModel):
-    login: str = Field(min_length=2, max_length=100, pattern=r"^[A-Za-z0-9._-]+$")
+    login: Login
     full_name: str = Field(min_length=1, max_length=300)
     department: str | None = Field(None, max_length=300)
     roles: list[str] = ["user"]
@@ -52,7 +66,8 @@ class UserCreate(BaseModel):
 
 
 class UserPatch(BaseModel):
-    # Не переданное поле не меняется; full_name, roles и is_active нельзя обнулить.
+    # Не переданное поле не меняется; login, full_name, roles и is_active нельзя обнулить.
+    login: Login | None = None
     full_name: str | None = Field(None, min_length=1, max_length=300)
     department: str | None = Field(None, max_length=300)
     roles: list[str] | None = None
@@ -60,7 +75,7 @@ class UserPatch(BaseModel):
     unlock: bool = False
     new_password: str | None = None
 
-    @field_validator("full_name", "roles", "is_active")
+    @field_validator("login", "full_name", "roles", "is_active")
     @classmethod
     def _not_null(cls, v: Any) -> Any:
         if v is None:
@@ -100,10 +115,7 @@ def create_user(
     db: Session = Depends(get_db, scope="function"),
     admin: User = Depends(admin_only),
 ) -> User:
-    # Логин уникален во всей системе, а не в организации, поэтому проверка без
-    # фильтра по организации (ADR-0006): раскрывается только факт занятости логина.
-    if db.scalar(select(User.id).where(User.login == body.login)):
-        raise HTTPException(409, "Пользователь с таким логином уже есть")
+    ensure_login_free(db, body.login)
     check_new_password(body.password)
     user = OrgRepository(User, db, admin.organization_id).add(
         new_local_user(
@@ -144,8 +156,20 @@ def patch_user(
         body.is_active is False or (body.roles is not None and "sys_admin" not in body.roles)
     ):
         raise HTTPException(400, "Нельзя отключить себя или снять с себя роль администратора")
+    if body.login is not None and body.login != user.login:
+        # Логин пользователя AD приходит из каталога: после переименования вход создал бы двойника.
+        if user.auth_source != "local":
+            raise HTTPException(400, "Логин пользователя AD меняется в службе каталогов")
+        ensure_login_free(db, body.login, user.id)
+    else:
+        changes.pop("login", None)
+    old_login = user.login
     for field, value in changes.items():
         setattr(user, field, value)
+    try:
+        db.flush()
+    except IntegrityError:  # параллельный запрос успел занять тот же логин
+        raise HTTPException(409, LOGIN_TAKEN) from None
     if body.unlock:
         user.locked_until, user.failed_attempts = None, 0
     if body.new_password:
@@ -163,7 +187,12 @@ def patch_user(
         "user.updated",
         object_type="user",
         object_id=user.id,
-        details={**changes, "unlock": body.unlock, "password_reset": bool(body.new_password)},
+        details={
+            **changes,
+            **({"old_login": old_login} if "login" in changes else {}),
+            "unlock": body.unlock,
+            "password_reset": bool(body.new_password),
+        },
     )
     return user
 

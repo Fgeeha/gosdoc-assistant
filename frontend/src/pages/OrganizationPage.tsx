@@ -1,4 +1,4 @@
-import { App, Button, Card, DatePicker, Form, Input, List, Space, Switch, Table, Upload } from "antd";
+import { App, Button, Card, DatePicker, Form, Input, List, Space, Switch, Table, Typography, Upload } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
@@ -136,7 +136,7 @@ export default function OrganizationPage() {
             { title: "", render: (_, h) => <a onClick={() => api(`/admin/holidays/${h.date}`, { method: "DELETE" }).then(load).catch(fail)}>удалить</a> },
           ]}
         />
-        <div style={{ marginTop: 8, color: "#888" }}>Сб, вс и праздники ст. 112 ТК РФ учитываются автоматически.</div>
+        <Typography.Text type="secondary" style={{ display: "block", marginTop: 8 }}>Сб, вс и праздники ст. 112 ТК РФ учитываются автоматически.</Typography.Text>
       </Card>
     </Space>
   );

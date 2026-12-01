@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, DownloadOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Col, DatePicker, Flex, Form, Input, List, Row, Segmented, Select, Skeleton, Space, Switch, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Col, DatePicker, Flex, Form, Input, List, Row, Segmented, Select, Skeleton, Space, Switch, Tag, theme, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useBlocker, useParams } from "react-router-dom";
@@ -12,6 +12,7 @@ import type { Blank, LetterDetail, Version } from "./types";
 export default function LetterEditor({ me }: { me: Me }) {
   const { id } = useParams();
   const { message, modal } = App.useApp();
+  const { token } = theme.useToken();
   const [letter, setLetter] = useState<LetterDetail | null>(null);
   const [blanks, setBlanks] = useState<Blank[]>([]);
   const [pdfJob, setPdfJob] = useState<number | null>(null);
@@ -161,7 +162,7 @@ export default function LetterEditor({ me }: { me: Me }) {
       <Link to="/letters">
         <ArrowLeftOutlined /> К списку писем
       </Link>
-      <Flex className="letter-toolbar" justify="space-between" align="center" gap={16} wrap style={{ position: "sticky", top: 0, zIndex: 10, background: "#f3f5f8", padding: "8px 0" }}>
+      <Flex className="letter-toolbar" justify="space-between" align="center" gap={16} wrap style={{ position: "sticky", top: 0, zIndex: 10, background: token.colorBgLayout, padding: "8px 0" }}>
         <Space wrap>
           <Typography.Title level={4} style={{ margin: 0 }}>
             Письмо № {letter.id}
