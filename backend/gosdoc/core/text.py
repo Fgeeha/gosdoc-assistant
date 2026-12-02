@@ -9,19 +9,125 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
+import zlib
 from html.parser import HTMLParser
 from pathlib import Path, PurePath
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pdfplumber
 from docx import Document
 
 FORMATS = (".docx", ".odt", ".pdf", ".html", ".htm", ".txt")
 OCR_DPI = 300
+# Пределы после распаковки: лимит загрузки (50 МБ) считает только сжатые байты,
+# а документ в несколько КБ разворачивается в сотни МБ в общем процессе.
+MAX_UNPACKED = 64 * 1024 * 1024
+MAX_PDF_PAGES = 1000
+OCR_MAX_PAGES = 300
+OCR_MAX_PIXELS = 40_000_000  # примерно A3 при 300 dpi
 
 
 class TextExtractionError(ValueError):
     pass
+
+
+_TOO_BIG = "Документ слишком большой после распаковки"
+
+
+def _check_zip(data: bytes) -> None:
+    """DOCX/ODT — ZIP: суммарный объявленный размер частей не больше MAX_UNPACKED.
+
+    zipfile не отдаёт больше объявленного file_size, так что проверки хватает.
+    """
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+            raise TextExtractionError(_TOO_BIG)
+
+
+def _decoded_size(stream: Any, budget: int) -> int:
+    """Размер потока после всей цепочки фильтров; больше budget — ошибка, без полной распаковки."""
+    from pdfminer import pdftypes as t
+    from pdfminer.ascii85 import ascii85decode, asciihexdecode
+
+    images = (
+        t.LITERALS_DCT_DECODE
+        + t.LITERALS_JPX_DECODE
+        + t.LITERALS_CCITTFAX_DECODE
+        + t.LITERALS_JBIG2_DECODE
+    )
+    buf = stream.get_rawdata() or b""
+    for f, _ in stream.get_filters():
+        if f in t.LITERALS_FLATE_DECODE:
+            try:
+                buf = zlib.decompressobj().decompress(buf, budget + 1)
+            except zlib.error:
+                break  # битый поток pdfminer отвергнет или пропустит сам
+        elif f in t.LITERALS_ASCIIHEX_DECODE:
+            buf = asciihexdecode(buf)  # результат короче входа
+        elif f in t.LITERALS_ASCII85_DECODE:
+            buf = ascii85decode(buf)
+        elif f in images:
+            break  # картинки pdfminer при извлечении текста не распаковывает
+        else:  # LZW, RunLength и прочие раздувают поток без предела
+            raise TextExtractionError("PDF с неподдерживаемым сжатием потоков")
+        if len(buf) > budget:
+            raise TextExtractionError(_TOO_BIG)
+    return len(buf)
+
+
+def _in_object_stream(xref: Any, objid: int) -> bool | None:
+    try:
+        return xref.get_pos(objid)[0] is not None
+    except (KeyError, TypeError):
+        return None
+
+
+def _check_pdf_streams(data: bytes) -> None:
+    """Распаковывает потоки PDF с общим бюджетом MAX_UNPACKED до разбора pdfminer.
+
+    pdfminer декодирует поток целиком, в том числе цепочку [/FlateDecode /FlateDecode];
+    здесь та же распаковка, но с остановкой на превышении. Картинки не считаются (их
+    ограничивает OCR), кроме потоков, которые страницы используют как содержимое:
+    /Subtype /Image на таком потоке ничего не меняет для pdfminer.
+    """
+    from pdfminer.pdfdocument import PDFDocument
+    from pdfminer.pdfpage import PDFPage
+    from pdfminer.pdfparser import PDFParser
+    from pdfminer.pdftypes import PDFStream
+    from pdfminer.psparser import LIT
+
+    doc = PDFDocument(PDFParser(io.BytesIO(data)))
+    budget = MAX_UNPACKED
+    images: list[PDFStream] = []
+    # Потоки бывают только прямыми объектами; объекты внутри ObjStm не трогаем,
+    # иначе pdfminer распакует сам ObjStm до проверки.
+    direct = {
+        objid
+        for xref in doc.xrefs
+        for objid in xref.get_objids()
+        if _in_object_stream(xref, objid) is False
+    }
+    for objid in sorted(direct):
+        try:
+            obj = doc.getobj(objid)
+        except Exception:  # noqa: S112 — битый объект разберёт (или отвергнет) сам парсер
+            continue
+        if not isinstance(obj, PDFStream):
+            continue
+        if obj.get("Subtype") is LIT("Image"):
+            images.append(obj)
+            continue
+        budget -= _decoded_size(obj, budget)
+    contents = {
+        s.objid
+        for page in PDFPage.create_pages(doc)
+        for s in page.contents
+        if isinstance(s, PDFStream)
+    }
+    for obj in images:
+        if obj.objid in contents:
+            budget -= _decoded_size(obj, budget)
 
 
 class _HtmlText(HTMLParser):
@@ -95,9 +201,15 @@ def _ocr(data: bytes) -> list[str]:
 
     lines: list[str] = []
     pdf = pdfium.PdfDocument(data)
+    if len(pdf) > OCR_MAX_PAGES:
+        raise TextExtractionError(f"Скан длиннее {OCR_MAX_PAGES} страниц")
+    scale = OCR_DPI / 72
     with tempfile.TemporaryDirectory() as tmp:
         for i, page in enumerate(pdf):
-            image = page.render(scale=OCR_DPI / 72).to_pil()
+            w, h = page.get_size()
+            if w * scale * h * scale > OCR_MAX_PIXELS:  # размер страницы задаёт загрузивший
+                raise TextExtractionError("Слишком большой размер страницы скана")
+            image = page.render(scale=scale).to_pil()
             path = Path(tmp) / f"p{i}.png"
             image.save(path)
             out = subprocess.run(  # noqa: S603
@@ -117,7 +229,10 @@ def _ocr(data: bytes) -> list[str]:
 
 
 def _pdf(data: bytes, ocr: bool) -> list[str]:
+    _check_pdf_streams(data)
     with pdfplumber.open(io.BytesIO(data)) as pdf:
+        if len(pdf.pages) > MAX_PDF_PAGES:
+            raise TextExtractionError(f"В документе больше {MAX_PDF_PAGES} страниц")
         lines = [line for page in pdf.pages for line in (page.extract_text() or "").splitlines()]
     if any(line.strip() for line in lines):
         return lines
@@ -133,8 +248,10 @@ def extract_paragraphs(data: bytes, filename: str, ocr: bool = False) -> list[st
     ext = PurePath(filename).suffix.lower()
     try:
         if ext == ".docx":
+            _check_zip(data)
             raw = _docx(data)
         elif ext == ".odt":
+            _check_zip(data)
             raw = _odt(data)
         elif ext == ".pdf":
             raw = _pdf(data, ocr)

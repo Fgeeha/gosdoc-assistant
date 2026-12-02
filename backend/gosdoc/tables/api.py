@@ -1,6 +1,6 @@
 """API модуля 3: предложение маппинга, предпросмотр, шаблоны маппинга, задачи."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -199,6 +199,14 @@ def _clean_template(
     )
 
 
+def _retire_template(db: Session, file_id: int | None) -> None:
+    """Копия шаблона живёт только вместе с маппингом: после замены или удаления
+    её убирает обычная очистка просроченных файлов (в той же транзакции безопасно)."""
+    f = db.get(StoredFile, file_id) if file_id else None
+    if f is not None:
+        f.expires_at = datetime.now(UTC)
+
+
 @router.get("/mappings", response_model=list[MappingOut])
 def list_mappings(
     db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)
@@ -242,7 +250,9 @@ def update_mapping(
 ) -> TableMapping:
     m = _editable_mapping(db, user, mapping_id)
     if body.template_file_id != m.target_template_file_id:
+        old_template = m.target_template_file_id
         m.target_template_file_id = _clean_template(db, user, storage, body.template_file_id).id
+        _retire_template(db, old_template)
     m.name, m.spec, m.shared = body.name, body.spec.model_dump(), body.shared
     db.flush()
     audit_request(db, request, user, "tables.mapping_saved", object_type="mapping", object_id=m.id)
@@ -257,7 +267,9 @@ def delete_mapping(
     user: User = Depends(current_user),
 ) -> None:
     m = _editable_mapping(db, user, mapping_id)
+    template_id = m.target_template_file_id
     db.delete(m)
+    _retire_template(db, template_id)
     audit_request(
         db, request, user, "tables.mapping_deleted", object_type="mapping", object_id=m.id
     )

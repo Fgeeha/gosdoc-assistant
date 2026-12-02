@@ -94,3 +94,13 @@ def test_ldap_server_validates_certificate() -> None:
 
     conn = LdapAuthProvider(_settings())._default_connection("cn=x", "p")
     assert conn.server.tls.validate == ssl.CERT_REQUIRED
+
+
+def test_ldap_case_variant_does_not_bypass_disable(
+    provider: LdapAuthProvider, sessions: sessionmaker[Session]
+) -> None:
+    """AD не различает регистр: «SIDOROV» — та же учётная запись, отключение действует."""
+    with sessions.begin() as db:
+        provider.authenticate(db, "sidorov", "Ldap-password-1").is_active = False
+    with sessions.begin() as db, pytest.raises(AuthError, match="Неверный"):
+        provider.authenticate(db, "SIDOROV", "Ldap-password-1")
