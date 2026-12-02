@@ -5,6 +5,7 @@ import json
 import logging
 import secrets
 import ssl
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -17,7 +18,7 @@ from argon2.exceptions import VerifyMismatchError
 from ldap3.core.exceptions import LDAPException
 from ldap3.utils.conv import escape_filter_chars
 from redis import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from gosdoc.core.config import Settings, get_settings
@@ -27,6 +28,15 @@ log = logging.getLogger(__name__)
 ROLES = ("user", "manager", "npa_admin", "sys_admin")
 _hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash("dummy-password-for-timing")
+# Каждая проверка argon2 берёт 64 МиБ: без ограничения два десятка анонимных
+# входов одновременно выводят API-процесс за лимит памяти пода.
+# ponytail: семафор на процесс; лимит частоты входов — в docs/TODO.md.
+_HASH_SLOTS = threading.BoundedSemaphore(4)
+
+
+def _verify(password_hash: str, password: str) -> None:
+    with _HASH_SLOTS:
+        _hasher.verify(password_hash, password)
 
 
 class AuthError(Exception):
@@ -34,7 +44,8 @@ class AuthError(Exception):
 
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _HASH_SLOTS:
+        return _hasher.hash(password)
 
 
 def check_password_policy(password: str, s: Settings) -> None:
@@ -78,7 +89,7 @@ def new_local_user(
 def _burn_time(password: str) -> None:
     """Тратит столько же времени, сколько настоящая проверка (не даём перебирать логины)."""
     with contextlib.suppress(VerifyMismatchError):
-        _hasher.verify(_DUMMY_HASH, password)
+        _verify(_DUMMY_HASH, password)
 
 
 def verify_password(user: User, password: str) -> bool:
@@ -86,11 +97,11 @@ def verify_password(user: User, password: str) -> bool:
         _burn_time(password)
         return False
     try:
-        _hasher.verify(user.password_hash, password)
+        _verify(user.password_hash, password)
     except VerifyMismatchError:
         return False
     if _hasher.check_needs_rehash(user.password_hash):
-        user.password_hash = _hasher.hash(password)
+        user.password_hash = hash_password(password)
     return True
 
 
@@ -105,7 +116,10 @@ class LocalAuthProvider:
         self.s = s
 
     def authenticate(self, db: Session, login: str, password: str) -> User:
-        user = db.scalar(select(User).where(User.login == login, User.auth_source == "local"))
+        # FOR UPDATE: параллельные неверные пароли не должны терять приращения счётчика.
+        user = db.scalar(
+            select(User).where(User.login == login, User.auth_source == "local").with_for_update()
+        )
         now = datetime.now(UTC)
         if user is None or not user.is_active:
             _burn_time(password)
@@ -175,7 +189,9 @@ class LdapAuthProvider:
         if not roles:
             raise AuthError("Нет доступа к системе: учётная запись не входит в разрешённые группы")
 
-        user = db.scalar(select(User).where(User.login == login))
+        # AD сравнивает логины без учёта регистра: «SIDOROV» — та же учётная запись,
+        # иначе отключённый пользователь входит заново под новой строкой.
+        user = db.scalar(select(User).where(func.lower(User.login) == login.lower()))
         if user is None:
             user = User(
                 login=login,

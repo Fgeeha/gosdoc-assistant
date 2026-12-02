@@ -70,7 +70,7 @@ export default function OrganizationPage() {
             </Form.Item>
           </Space>
           <Space wrap>
-            <Form.Item name="outgoing_number_pattern" label="Маска исходящего номера (регулярное выражение)" extra="Например: \d{2}-\d{2}/\d+">
+            <Form.Item name="outgoing_number_pattern" label="Маска исходящего номера (регулярное выражение)" extra="Пусто — по умолчанию ^\d+(-\d+)*$ (123, 01-15). Например: \d{2}-\d{2}/\d+">
               <Input style={{ width: 300 }} />
             </Form.Item>
             <Form.Item name="outgoing_number_example" label="Пример номера">

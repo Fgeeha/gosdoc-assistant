@@ -133,9 +133,10 @@ def test_citizen_reply_lifecycle(
     assert [v["author_name"] for v in r.json()["versions"]] == [None, author.full_name]
     assert r.json()["checks"]["number_ok"] is False and r.json()["checks"]["style"] == []
 
-    assert c.post(f"/api/letters/{letter['id']}/approve").status_code == 403  # не руководитель
+    approve = f"/api/letters/{letter['id']}/approve"
+    assert c.post(approve, json={"version": 2}).status_code == 403  # не руководитель
     login(c, manager.login)
-    assert c.post(f"/api/letters/{letter['id']}/approve").status_code == 400  # номер не по маске
+    assert c.post(approve, json={"version": 2}).status_code == 400  # номер не по маске
     login(c, author.login)
     assert (
         c.put(
@@ -153,7 +154,9 @@ def test_citizen_reply_lifecycle(
     assert doc.tables[1].rows[0].cells[1].text == "И.И. Иванов"
 
     login(c, manager.login)
-    r = c.post(f"/api/letters/{letter['id']}/approve")
+    # Руководитель видел версию 2, а автор успел сохранить третью: утверждать нельзя.
+    assert c.post(approve, json={"version": 2}).status_code == 409
+    r = c.post(approve, json={"version": 3})
     assert r.status_code == 200 and r.json()["is_draft"] is False
     assert c.put(f"/api/letters/{letter['id']}", json=edit).status_code == 409
 

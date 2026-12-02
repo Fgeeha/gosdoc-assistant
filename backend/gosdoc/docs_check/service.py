@@ -139,4 +139,7 @@ def run_index_job(
         index_edition(sessions, storage, backends, s, edition_id)
     except Exception as e:
         log.exception("Сбой индексации редакции %s", edition_id)
-        mark_failed(sessions, edition_id, f"{type(e).__name__}: {e}")
+        # Текст исключения может содержать адреса сервисов поиска (и пароль из URL),
+        # а ошибку редакции видят пользователи всех организаций: в БД — только тип.
+        message = f"Сбой индексации ({type(e).__name__}), см. журнал воркера"
+        mark_failed(sessions, edition_id, message)

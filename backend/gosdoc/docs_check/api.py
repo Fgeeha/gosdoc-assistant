@@ -211,6 +211,9 @@ def _unpack(name: str, data: bytes) -> list[tuple[str, bytes]]:
             limit = get_settings().storage_max_file_mb * 1024 * 1024
             if any(m.file_size > limit for m in members):
                 raise HTTPException(413, "Файл в архиве больше допустимого размера")
+            # Общий предел распакованного: иначе 200 файлов по 50 МБ из архива в пару МБ.
+            if sum(m.file_size for m in members) > limit:
+                raise HTTPException(413, "Архив после распаковки больше допустимого размера")
             return [(PurePath(m.filename).name, z.read(m)) for m in members]
     except zipfile.BadZipFile as e:
         raise HTTPException(400, f"{name}: архив повреждён") from e

@@ -22,7 +22,13 @@ from gosdoc.core.config import get_settings
 from gosdoc.core.db import AuditLog, Organization, User, get_db
 from gosdoc.core.repository import OrgRepository
 from gosdoc.letters.models import Holiday
-from gosdoc.letters.service import letter_types, system_prompt, with_system_prompt
+from gosdoc.letters.service import (
+    DEFAULT_NUMBER_PATTERN,
+    letter_types,
+    regex_is_safe,
+    system_prompt,
+    with_system_prompt,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 admin_only = require_roles("sys_admin")
@@ -241,7 +247,7 @@ class BlankSettings(BaseModel):
 class OrgSettings(BaseModel):
     blank: BlankSettings = Field(default_factory=BlankSettings)
     # Маска исходящего номера — регулярное выражение, например ^\d{2}-\d{2}/\d+$.
-    outgoing_number_pattern: str = Field(default="", max_length=200)
+    outgoing_number_pattern: str = Field(default=DEFAULT_NUMBER_PATTERN, max_length=200)
     outgoing_number_example: str = Field(default="", max_length=100)
     signer_position: str = Field(default="", max_length=300)
     signer_name: str = Field(default="", max_length=200)
@@ -253,6 +259,11 @@ class OrgSettings(BaseModel):
             re.compile(v)
         except re.error as e:
             raise ValueError(f"Маска номера — некорректное регулярное выражение: {e}") from e
+        if not regex_is_safe(v):
+            raise ValueError(
+                "Маска номера: вложенные повторы вроде (\\d+)+ и альтернативы под повтором "
+                "не допускаются — такая проверка может зависнуть"
+            )
         return v
 
 

@@ -157,6 +157,9 @@ def _letter(db: Session, user: User, letter_id: int) -> Letter:
 
 def _editable(db: Session, user: User, letter_id: int) -> Letter:
     letter = _letter(db, user, letter_id)
+    # Блокировка строки: правка и утверждение одного письма не идут параллельно.
+    db.execute(select(Letter.id).where(Letter.id == letter.id).with_for_update())
+    db.refresh(letter)
     if letter.status == "approved":
         raise HTTPException(409, "Письмо утверждено, изменения запрещены")
     return letter
@@ -446,20 +449,31 @@ def pdf_job(
     return {"id": job.id, "status": job.status, "result": job.result, "error": job.error}
 
 
+class ApproveIn(BaseModel):
+    version: int  # версия, которую руководитель видел на экране
+
+
 @router.post("/{letter_id}/approve", response_model=LetterDetail)
 def approve(
     letter_id: int,
+    body: ApproveIn,
     request: Request,
     db: Session = Depends(get_db, scope="function"),
     user: User = Depends(require_roles("manager")),
 ) -> LetterDetail:
     """Руководитель снимает отметку «черновик» после проверки письма."""
     letter = _editable(db, user, letter_id)
+    versions = _versions(db, letter.id)
+    if not versions or versions[-1].version != body.version:
+        raise HTTPException(409, "Письмо изменено после просмотра — откройте его заново")
     if not letter.outgoing_number or not letter.date:
         raise HTTPException(400, "Перед утверждением укажите исходящий номер и дату")
-    if not service.number_ok(
-        letter.outgoing_number, service.org_settings(db, letter.organization_id)
-    ):
+    settings = service.org_settings(db, letter.organization_id)
+    if not service.regex_is_safe(service.number_pattern(settings)):
+        raise HTTPException(
+            400, "Маска исходящего номера организации недопустима — администратору её исправить"
+        )
+    if not service.number_ok(letter.outgoing_number, settings):
         raise HTTPException(400, "Исходящий номер не соответствует маске организации")
     letter.status, letter.is_draft = "approved", False
     audit_request(db, request, user, "letters.approved", object_type="letter", object_id=letter.id)
