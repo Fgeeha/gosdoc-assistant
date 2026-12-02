@@ -8,9 +8,9 @@
 - [ ] **Пароль Redis в k3s.** Redis из `deploy/k3s/deps.yaml` работает без
   пароля, а в нём лежат сессии: запись ключа `session:<токен>` даёт вход под
   любым пользователем, включая sys_admin. Проверено на стенде: под из
-  пространства имён `default` достучался до `redis.gosdoc.svc`. Сейчас доступ
-  ограничен только NetworkPolicy `gosdoc-deps` (пускает лишь поды релиза
-  `gosdoc`). Что сделать, когда будет доступ к секретам стенда:
+  пространства имён `default` достучался до `redis.gosdoc.svc`. Сетевой
+  политики для зависимостей нет. Что сделать, когда будет доступ к секретам
+  стенда:
   1. в Secret `gosdoc-deps` добавить `REDIS_PASSWORD`, в Redis — `args:
      ["--requirepass", "$(REDIS_PASSWORD)"]` с `secretKeyRef`;
   2. `REDIS_URL=redis://:<пароль>@redis:6379/0` перенести из
@@ -18,7 +18,12 @@
   3. обновить шаг 4 в `docs/guides/deploy-k3s.md`;
   4. в prod-guard (`core/config.py`) отклонять `REDIS_URL` без пароля.
 - [ ] **Elasticsearch и S3 в k3s без аутентификации** (`xpack.security.enabled=false`,
-  SeaweedFS без `-s3.config`). Сейчас закрыты той же политикой `gosdoc-deps`.
+  SeaweedFS без `-s3.config`).
+- [ ] **NetworkPolicy для зависимостей k3s.** Политика, пускающая к
+  postgres/redis/rabbitmq/elasticsearch/chroma/seaweedfs только поды релиза
+  (`podSelector: app.kubernetes.io/instance: <релиз>`), откатана в 0.4.12 до
+  согласования с администратором стенда: она зависит от имени релиза и
+  поведения CNI. Вернуть после согласования.
 - [ ] **GitFlic CI.** В `.gitflic-ci.yml` сборка, push в реестр и ручной `deploy`
   доступны пайплайнам любой ветки, деплой идёт по изменяемому тегу. Проверить, что
   `REGISTRY_PASSWORD` и `KUBECONFIG_FILE` помечены protected; деплоить по digest.
