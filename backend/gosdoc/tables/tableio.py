@@ -2,12 +2,14 @@
 
 import csv
 import io
+import zipfile
 from copy import copy
 from decimal import Decimal
 from pathlib import PurePath
-from typing import Literal
+from typing import IO, Literal
 
 import pandas as pd
+from defusedxml.ElementTree import iterparse
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import Cell, MergedCell
 from openpyxl.styles import Font
@@ -26,6 +28,61 @@ _ENGINES: dict[str, Literal["openpyxl", "xlrd", "odf"]] = {
 
 class TableReadError(ValueError):
     pass
+
+
+# Пределы после распаковки: файл в сотни байт (повторы строк и колонок ODS,
+# сжатый XLSX) иначе разворачивается в миллионы ячеек в общем процессе API.
+MAX_ROWS, MAX_COLS = 100_000, 1000  # строки данных (без заголовка) и колонки
+MAX_CELLS = 2_000_000
+MAX_UNPACKED = 64 * 1024 * 1024
+_TOO_BIG = "Таблица слишком велика"
+_ODF_TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
+_ODF_OFFICE = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
+
+
+def _check_ods_repeats(content: IO[bytes]) -> None:
+    """Считает строки, колонки и ячейки ODS с учётом number-*-repeated до разбора в pandas.
+
+    Пустые хвосты (LibreOffice пишет «пустые строки до конца листа») не считаются:
+    pandas их тоже отбрасывает.
+    """
+    rows = cells = 0
+    for _, el in iterparse(content, events=("end",)):
+        if el.tag != f"{_ODF_TABLE}table-row":
+            continue
+        cols = width = 0
+        for cell in el:
+            cols += int(cell.get(f"{_ODF_TABLE}number-columns-repeated", 1))
+            if len(cell) or cell.get(f"{_ODF_OFFICE}value-type"):
+                width = cols
+        if width:
+            repeated = int(el.get(f"{_ODF_TABLE}number-rows-repeated", 1))
+            rows += repeated
+            cells += repeated * width
+        # rows включает строку заголовка.
+        if rows > MAX_ROWS + 1 or width > MAX_COLS or cells > MAX_CELLS:
+            raise TableReadError(_TOO_BIG)
+        el.clear()
+
+
+def _check_archive(data: bytes, ext: str) -> None:
+    if ext not in (".xlsx", ".ods"):
+        return
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return  # повреждённый файл отвергнет сам pandas
+    with z:
+        if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+            raise TableReadError(_TOO_BIG)
+        if ext == ".ods" and "content.xml" in z.namelist():
+            with z.open("content.xml") as content:
+                try:
+                    _check_ods_repeats(content)
+                except TableReadError:
+                    raise
+                except (ValueError, SyntaxError) as e:  # битый атрибут или XML (ParseError)
+                    raise TableReadError(f"Не удалось прочитать таблицу: {e}") from e
 
 
 def _ext(filename: str) -> str:
@@ -55,19 +112,23 @@ def read_table(data: bytes, filename: str, nrows: int | None = None) -> pd.DataF
     Полностью пустые строки данными не считаются и пропускаются.
     """
     ext = _ext(filename)
+    _check_archive(data, ext)
+    limit = MAX_ROWS + 1 if nrows is None else nrows
     try:
         if ext == ".csv":
-            df = _read_csv(data, nrows)
+            df = _read_csv(data, limit)
         else:
             df = pd.read_excel(
                 io.BytesIO(data),
                 engine=_ENGINES[ext],
                 dtype=str,
                 keep_default_na=False,
-                nrows=nrows,
+                nrows=limit,
             )
     except (ValueError, OSError, KeyError) as e:
         raise TableReadError(f"Не удалось прочитать таблицу: {e}") from e
+    if len(df) > MAX_ROWS or len(df.columns) > MAX_COLS or df.size > MAX_CELLS:
+        raise TableReadError(_TOO_BIG)
     df.columns = [str(c).strip() for c in df.columns]
     if any(c.startswith("Unnamed:") or not c for c in df.columns):
         raise TableReadError("В первой строке таблицы должны быть заголовки всех колонок")
@@ -157,16 +218,25 @@ def _style(cell: Cell | MergedCell) -> dict[str, object]:
 
 def header_only_template(data: bytes, filename: str) -> bytes:
     """Копия шаблона только с заголовком: так сохранённый маппинг не хранит ПДн."""
+    wb = Workbook()
+    ws = _sheet(wb)
     if _ext(filename) != ".xlsx":
-        wb = Workbook()
-        ws = _sheet(wb)
         ws.append(read_columns(data, filename))
         return _save(wb)
-    book = load_workbook(io.BytesIO(data))
-    for sheet in book.worksheets:
-        if sheet.max_row > 1:
-            sheet.delete_rows(FIRST_DATA_ROW, sheet.max_row)
-    return _save(book)
+    # Книга собирается заново: из оригинала берутся только значения заголовка и
+    # оформление. Удаление строк оставляло ПДн в других листах, списках проверки,
+    # колонтитулах, свойствах документа и именованных диапазонах.
+    _check_archive(data, ".xlsx")
+    src = _sheet(load_workbook(io.BytesIO(data)))
+    for cell in src[1]:
+        if isinstance(cell, MergedCell) or cell.value is None:
+            continue
+        new = ws.cell(1, cell.column, str(cell.value))
+        for attr, value in _style(cell).items():
+            setattr(new, attr, copy(value))
+    for key, dim in src.column_dimensions.items():
+        ws.column_dimensions[key].width = dim.width
+    return _save(wb)
 
 
 def _sheet(wb: Workbook) -> Worksheet:

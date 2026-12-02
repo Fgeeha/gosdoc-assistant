@@ -18,6 +18,7 @@ from docx.shared import Cm, Mm, Pt
 from docx.table import _Cell
 from docx.text.paragraph import Paragraph
 from docxtpl import DocxTemplate
+from jinja2.sandbox import SandboxedEnvironment
 
 # Поля страницы (п. 6.1): левое 20 мм, правое 10 мм, верхнее и нижнее 20 мм.
 MARGINS_MM = {"left": 20, "right": 10, "top": 20, "bottom": 20}
@@ -197,7 +198,8 @@ def build_docx(doc: LetterDoc) -> bytes:
 def render_blank(template: bytes, doc: LetterDoc) -> bytes:
     """Письмо на бланке организации (DOCX-шаблон docxtpl)."""
     tpl = DocxTemplate(io.BytesIO(template))
-    tpl.render(doc.context(), autoescape=True)
+    # Бланк загружает администратор организации: шаблон не должен добираться до Python.
+    tpl.render(doc.context(), jinja_env=SandboxedEnvironment(autoescape=True))
     buf = io.BytesIO()
     tpl.save(buf)
     return buf.getvalue()
@@ -205,4 +207,5 @@ def render_blank(template: bytes, doc: LetterDoc) -> bytes:
 
 def blank_variables(template: bytes) -> set[str]:
     """Какие переменные использует бланк — для проверки при загрузке."""
-    return set(DocxTemplate(io.BytesIO(template)).get_undeclared_template_variables())
+    tpl = DocxTemplate(io.BytesIO(template))
+    return set(tpl.get_undeclared_template_variables(SandboxedEnvironment()))

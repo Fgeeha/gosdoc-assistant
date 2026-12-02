@@ -1,6 +1,7 @@
 """Логика писем: черновик текста от модели, реквизиты, проверки, DOCX и PDF."""
 
 import hashlib
+import importlib
 import json
 import logging
 import re
@@ -127,8 +128,88 @@ def org_settings(db: Session, organization_id: int) -> dict[str, Any]:
     return dict(org.settings or {}) if org else {}
 
 
+# Маска исходящего номера, если организация не задала свою: «123», «01-15», «7-2-31».
+DEFAULT_NUMBER_PATTERN = r"^\d+(-\d+)*$"
+
+
+def regex_is_safe(pattern: str) -> bool:
+    """Нет вложенных повторов и альтернатив под повтором — источников экспоненциального
+    перебора в re (ReDoS): маску задаёт администратор, проверка идёт в общем процессе."""
+    p: Any = importlib.import_module("re._parser")
+    c: Any = importlib.import_module("re._constants")
+    repeats = {c.MAX_REPEAT, c.MIN_REPEAT, c.POSSESSIVE_REPEAT}
+
+    categories = {
+        c.CATEGORY_DIGIT: str.isdigit,
+        c.CATEGORY_WORD: lambda s: s.isalnum() or s == "_",
+        c.CATEGORY_SPACE: str.isspace,
+    }
+
+    def never_matches(items: Any, ch: str) -> bool:
+        """Ни один символ, который может съесть items, не равен ch."""
+        for op, av in items:
+            if op is c.LITERAL:
+                ok = chr(av) != ch
+            elif op is c.IN:
+                ok = all(
+                    (kind is c.LITERAL and chr(v) != ch)
+                    or (kind is c.RANGE and not v[0] <= ord(ch) <= v[1])
+                    or (kind is c.CATEGORY and v in categories and not categories[v](ch))
+                    for kind, v in av
+                )
+            elif op in repeats:
+                ok = never_matches(av[2], ch)
+            elif op is c.SUBPATTERN:
+                ok = never_matches(av[-1], ch)
+            else:
+                ok = False
+            if not ok:
+                return False
+        return True
+
+    def separated(items: Any) -> bool:
+        """Повтор начинается или кончается литералом, который остальная часть съесть не может:
+        (-\\d+)* и (\\d+-)* однозначны, итерации не перекрываются."""
+        items = list(items)
+        if len(items) == 1 and items[0][0] is c.SUBPATTERN:
+            return separated(items[0][1][-1])
+        for sep, rest in ((items[:1], items[1:]), (items[-1:], items[:-1])):
+            if sep and sep[0][0] is c.LITERAL and never_matches(rest, chr(sep[0][1])):
+                return True
+        return False
+
+    def bad(items: Any, inside: bool) -> bool:
+        for op, av in items:
+            if op in repeats:
+                many = av[1] != 1
+                nested = (inside or many) and not separated(av[2])
+                hit = (inside and many) or bad(av[2], nested)
+            elif op is c.SUBPATTERN:
+                hit = bad(av[-1], inside)
+            elif op is c.BRANCH:
+                hit = inside or any(bad(b, inside) for b in av[1])
+            elif op in (c.ASSERT, c.ASSERT_NOT):
+                hit = bad(av[1], inside)
+            else:
+                hit = False
+            if hit:
+                return True
+        return False
+
+    try:
+        return not bad(p.parse(pattern), False)
+    except re.error:
+        return False
+
+
+def number_pattern(settings: dict[str, Any]) -> str:
+    return settings.get("outgoing_number_pattern") or DEFAULT_NUMBER_PATTERN
+
+
 def number_ok(number: str, settings: dict[str, Any]) -> bool:
-    pattern = settings.get("outgoing_number_pattern") or r".+"
+    pattern = number_pattern(settings)
+    if not regex_is_safe(pattern):  # маска, сохранённая до проверки при сохранении
+        return False
     return re.fullmatch(pattern, number.strip()) is not None
 
 

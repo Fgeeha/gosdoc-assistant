@@ -100,7 +100,7 @@ export default function LetterEditor({ me }: { me: Me }) {
   const locked = letter.status === "approved";
   const lines = (s?: string) => (s ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
 
-  const save = async (): Promise<boolean> => {
+  const save = async (): Promise<LetterDetail | null> => {
     const v = form.getFieldsValue();
     try {
       const l = await api<LetterDetail>(`/letters/${letter.id}`, {
@@ -130,22 +130,33 @@ export default function LetterEditor({ me }: { me: Me }) {
       });
       fill(l);
       message.success(`Сохранена версия ${l.versions.length}`);
-      return true;
+      return l;
     } catch (e) {
       message.error((e as Error).message);
-      return false;
+      return null;
     }
   };
 
   // Файл собирается из сохранённой версии, поэтому правки сначала сохраняются.
   const action = async (kind: "docx" | "pdf" | "approve") => {
-    if (dirty && !(await save())) return;
+    // Утверждается версия, которую руководитель видит; после сохранения — новая.
+    let version = current.version;
+    if (dirty) {
+      const saved = await save();
+      if (!saved) return;
+      version = saved.versions[saved.versions.length - 1].version;
+    }
     try {
       if (kind === "pdf") {
         const r = await api<{ job_id: number }>(`/letters/${letter.id}/pdf`, { method: "POST" });
         setPdfJob(r.job_id);
       } else if (kind === "approve") {
-        fill(await api<LetterDetail>(`/letters/${letter.id}/approve`, { method: "POST" }));
+        fill(
+          await api<LetterDetail>(`/letters/${letter.id}/approve`, {
+            method: "POST",
+            json: { version },
+          }),
+        );
       } else {
         const v = await api<Version>(`/letters/${letter.id}/docx`, { method: "POST" });
         if (v.docx_file_id) downloadFile(v.docx_file_id);
