@@ -210,17 +210,3 @@ metadata: {name: seaweedfs}
 spec:
   selector: {app: seaweedfs}
   ports: [{port: 8333}]
----
-# Зависимости принимают подключения только от подов релиза gosdoc (чарт ставит
-# метку app.kubernetes.io/instance). k3s применяет NetworkPolicy из коробки.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: gosdoc-deps}
-spec:
-  podSelector:
-    matchExpressions:
-      - {key: app, operator: In, values: [postgres, redis, rabbitmq, elasticsearch, chroma, seaweedfs]}
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector: {matchLabels: {app.kubernetes.io/instance: gosdoc}}
