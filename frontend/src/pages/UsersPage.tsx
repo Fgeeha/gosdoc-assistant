@@ -1,4 +1,4 @@
-import { App, Button, Checkbox, Form, Input, Modal, Space, Switch, Table, Tag } from "antd";
+import { App, Button, Checkbox, Form, Input, Modal, Space, Switch, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { api, ROLE_NAMES, type Me } from "../api";
@@ -87,31 +87,43 @@ export default function UsersPage({ me }: { me: Me }) {
         rowKey="id"
         dataSource={shown}
         pagination={{ pageSize: 20 }}
-        scroll={{ x: "max-content" }}
+        // Без горизонтальной прокрутки: ячейки переносят текст, строки становятся выше,
+        // а кнопка «Изменить» стоит первой и видна сразу.
         columns={[
+          {
+            title: "",
+            width: 1,
+            render: (_, r) => (
+              <Space orientation="vertical" size={4}>
+                <Button size="small" type="primary" ghost onClick={() => open(r)}>Изменить</Button>
+                {r.locked_until && <Button size="small" onClick={() => unlock(r)}>Разблокировать</Button>}
+              </Space>
+            ),
+          },
           { title: "ID", dataIndex: "id", sorter: (a, b) => a.id - b.id },
-          { title: "Логин", dataIndex: "login" },
-          { title: "ФИО", dataIndex: "full_name" },
-          { title: "Подразделение", dataIndex: "department" },
+          {
+            title: "Пользователь",
+            render: (_, r) => (
+              <>
+                <div>
+                  <span style={{ fontWeight: 500, marginInlineEnd: 8 }}>{r.full_name}</span>
+                  {!r.is_active ? <Tag color="default">отключён</Tag>
+                    : r.locked_until && dayjs(r.locked_until).isAfter(dayjs()) ? <Tag color="red">заблокирован</Tag>
+                    : <Tag color="green">активен</Tag>}
+                </div>
+                <Typography.Text type="secondary">
+                  {r.login} · вход: {fmt(r.last_login_at)}
+                  {r.department && <><br />{r.department}</>}
+                </Typography.Text>
+              </>
+            ),
+          },
           {
             title: "Роли",
             dataIndex: "roles",
-            render: (roles: string[]) => roles.map((r) => <Tag key={r}>{ROLE_NAMES[r] ?? r}</Tag>),
-          },
-          {
-            title: "Состояние",
-            render: (_, r) =>
-              !r.is_active ? <Tag color="default">отключён</Tag>
-                : r.locked_until && dayjs(r.locked_until).isAfter(dayjs()) ? <Tag color="red">заблокирован</Tag>
-                : <Tag color="green">активен</Tag>,
-          },
-          { title: "Последний вход", dataIndex: "last_login_at", render: fmt },
-          {
-            title: "",
-            render: (_, r) => (
-              <Space>
-                <Button size="small" onClick={() => open(r)}>Изменить</Button>
-                {r.locked_until && <Button size="small" onClick={() => unlock(r)}>Разблокировать</Button>}
+            render: (roles: string[]) => (
+              <Space size={4} wrap>
+                {roles.map((r) => <Tag key={r} style={{ marginInlineEnd: 0 }}>{ROLE_NAMES[r] ?? r}</Tag>)}
               </Space>
             ),
           },
