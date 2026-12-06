@@ -50,9 +50,41 @@ class MemoryVectors:
         return []  # ранжирование в тестах — по тексту
 
 
-def checking_model(prompts: list[str], embeddings: bool = True) -> LLMClient:
+def _reply(answer: dict[str, object]) -> httpx.Response:
+    content = json.dumps(answer, ensure_ascii=False)
+    return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+
+# Правки, которые «модель» вносит при актуализации: (было, стало, о чём замечание).
+FIXES = [
+    ("60 дней", "30 дней", "Срок рассмотрения"),
+    ("(в ред. от 02.05.2006)", "(в ред. от 04.08.2023)", "устаревшую редакцию"),
+    ("от 27.07.2007", "от 27.07.2006", "Дата акта указана неверно"),
+]
+
+
+def revision(user: str) -> dict[str, object]:
+    """Актуализация: исправляет абзац по известным правкам со ссылкой на номер замечания."""
+    text = re.search(r"«(.*)»\n\nЗамечания:", user, re.S)
+    issues = re.findall(r"^\[(\d+)\] (.*)$", user, re.M)
+    if text is None:
+        return {}
+    new, changes = text.group(1), []
+    for old, fixed, topic in FIXES:
+        issue = next((int(n) for n, line in issues if topic in line), None)
+        if old in new and issue is not None:
+            new = new.replace(old, fixed)
+            changes.append({"issue": issue, "explanation": f"«{old}» заменено на «{fixed}»"})
+    return {"text": new, "changes": changes}
+
+
+def checking_model(
+    prompts: list[str], embeddings: bool = True, systems: list[str] | None = None
+) -> LLMClient:
     """Находит в нормах «ст. 12 ч. 1» и сообщает о нарушении срока с дословной цитатой;
-    на абзац о согласии отвечает выдуманной цитатой (такой ответ должен быть отброшен)."""
+    на абзац о согласии отвечает выдуманной цитатой (такой ответ должен быть отброшен).
+    systems — системные промпты запросов актуализации."""
+    systems = [] if systems is None else systems
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/embeddings"):
@@ -62,8 +94,11 @@ def checking_model(prompts: list[str], embeddings: bool = True) -> LLMClient:
                 200,
                 json={"data": [{"index": i, "embedding": [1.0, 0.0]} for i in range(len(texts))]},
             )
-        user = json.loads(request.content)["messages"][1]["content"]
+        system, user = (m["content"] for m in json.loads(request.content)["messages"])
         prompts.append(user)
+        if "\n\nЗамечания:\n" in user:  # актуализация; системную часть правит администратор
+            systems.append(system)
+            return _reply(revision(user))
         norms = re.findall(
             r"^\[(\d+)\] .*?, (ст\. [\d.]+(?: ч\. [\d.]+)?(?: п\. \d+)?): (.*)$", user, re.M
         )
@@ -86,14 +121,11 @@ def checking_model(prompts: list[str], embeddings: bool = True) -> LLMClient:
                 "explanation": "выдумано",
                 "recommendation": "—",
             }
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": json.dumps(answer, ensure_ascii=False)}}]},
-        )
+        return _reply(answer)
 
     return LLMClient(Settings(llm_model="test-model"), transport=httpx.MockTransport(handler))
 
 
-def backends(prompts: list[str]) -> SearchBackends:
+def backends(prompts: list[str], systems: list[str] | None = None) -> SearchBackends:
     text = MemoryText()
-    return SearchBackends(text, MemoryVectors(text), checking_model(prompts))
+    return SearchBackends(text, MemoryVectors(text), checking_model(prompts, systems=systems))

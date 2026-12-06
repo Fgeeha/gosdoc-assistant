@@ -1,10 +1,36 @@
 """Клиент OpenAI-совместимого API (Inference / Sherpa / mock), ADR-0008."""
 
+import hashlib
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from gosdoc.core.config import Settings
+
+
+@dataclass(frozen=True)
+class SystemPrompt:
+    """Системная часть промпта с учётом правки администратора организации."""
+
+    text: str
+    version: str
+    custom: bool
+
+
+def org_prompt(default: str, version: str, custom: str | None) -> SystemPrompt:
+    """Стандартный промпт или правка организации; у правки версия `<версия>+org-<хэш>`."""
+    if not custom:
+        return SystemPrompt(default, version, custom=False)
+    sha = hashlib.sha256(custom.encode()).hexdigest()[:8]
+    return SystemPrompt(custom, f"{version}+org-{sha}", custom=True)
+
+
+def override(default: str, text: str | None) -> str | None:
+    """Новое значение правки: None (сброс), если текста нет или он совпадает со стандартным."""
+    if text is None or text.strip() == default.strip():
+        return None
+    return text
 
 
 class LLMClient:

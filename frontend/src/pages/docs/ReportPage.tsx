@@ -3,6 +3,7 @@ import { Alert, App, Button, Card, Flex, Result, Segmented, Skeleton, Space, Swi
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../../api";
+import RevisionCard from "./RevisionCard";
 
 interface Finding {
   id: number;
@@ -154,6 +155,7 @@ export default function ReportPage() {
           ]}
         />
       </Card>
+      {id && <RevisionCard jobId={id} />}
     </Flex>
   );
 }

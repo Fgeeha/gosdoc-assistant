@@ -82,7 +82,8 @@ backend/gosdoc/
 ├── core/          # config, db, repository, auth (local/ldap, сессии), audit, logging (маскирование ПДн),
 │                  # storage, files, text (извлечение текста, OCR), llm, queue, mlflow, health
 ├── docs_check/    # модуль 1 (этап 5): api, service, checker (ссылки + содержание), npa (база и индексация),
-│                  # npa_refs (извлечение ссылок), docx_review, prompts.yaml
+│                  # npa_refs (извлечение ссылок), docx_review, prompts.yaml,
+│                  # revise (актуализация ИИ), revise_prompts.yaml
 ├── letters/       # модуль 2 (этап 4): api, service, gost (реквизиты, оформление), deadlines, style_check, prompts/*.yaml
 ├── tables/        # модуль 3 (этап 3): api, service, mapping (эвристики + LLM), spec, tableio, transforms, validators
 ├── api/           # роутеры ядра: auth, admin, files, internal (служебный API для Airflow); deps — пользователь и роли
@@ -149,8 +150,22 @@ source, quote, explanation, recommendation}`, где `source` — номер н�
 
 **DOCX с рецензированием.** Примечания — нативные комментарии Word
 (`python-docx` ≥ 1.2). Правки в режиме рецензирования (`w:ins`/`w:del`)
-python-docx не поддерживает. В MVP — только примечания, предлагаемая правка
-пишется текстом в примечании.
+python-docx не поддерживает. В проверке — только примечания, предлагаемая
+правка пишется текстом в примечании.
+
+**Актуализация ИИ (ADR-0013).** Кнопка в отчёте ставит задачу `docs_revise`
+(`process_docs_revise`). Модель получает абзац и пронумерованные замечания к
+нему (кроме отклонённых и `info`) с нормой и цитатой и возвращает JSON
+`{text, changes: [{issue, explanation}]}`. Замечания фиксируются при запуске
+(`params.finding_ids`). Правка без ссылки на замечание, изменившая длину абзаца
+больше чем вдвое или сохранившая меньше 60 % слов, отбрасывается. Результат в
+`jobs.result`: по абзацам — было, стало, сравнение по словам и обоснования;
+DOCX — исходный документ с примечанием-обоснованием; правки `w:ins`/`w:del`
+только в абзацах из простого текста с одинаковым оформлением, в остальных
+предлагаемая редакция — в примечании.
+Системную часть промпта правит администратор организации
+(`/api/admin/revise-prompt`, как промпты писем). Пример для показа и его
+ожидаемый итог — `examples/docs-check/`.
 
 ### 4.2 Модуль 2. Письма
 
@@ -251,7 +266,7 @@ erDiagram
 | `files` | id, organization_id, owner_id, storage_key, original_name, mime, size, sha256, contains_pdn, created_at, expires_at | 2 |
 | `file_blobs` | storage_key, data bytea — только для бэкенда `postgres` | 2 |
 | `audit_log` | id, at, organization_id, user_id, ip, action, object_type, object_id, details jsonb (ПДн замаскированы) | 2 |
-| `jobs` | id, organization_id, kind (`docs_check`/`letter_pdf`/`table`), status, input_file_id, params jsonb, result jsonb, error, created_by, timestamps | 3 |
+| `jobs` | id, organization_id, kind (`docs_check`/`docs_revise`/`letter_pdf`/`table`), status, input_file_id, params jsonb, result jsonb, error, created_by, timestamps | 3 |
 | `table_mappings` | id, organization_id, name, spec jsonb, target_template_file_id, owner_id, shared, timestamps | 3 |
 | `letter_blanks` | id, organization_id, name, template_file_id, fields jsonb, uploaded_by, active | 4 |
 | `letters` | id, organization_id, type, blank_id, incoming_file_id, outgoing_number, date, addressee, executor, deadline, status (`draft`/`approved`), is_draft, requisites jsonb, created_by, created_at | 4 |
