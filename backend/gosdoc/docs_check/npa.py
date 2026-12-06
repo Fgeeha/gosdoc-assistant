@@ -87,9 +87,11 @@ def make_backends(s: Settings, sessions: sessionmaker[Session]) -> SearchBackend
 
 
 def act_label(act: NpaAct) -> str:
+    title = f" «{act.title}»" if act.title else ""
+    if act.kind == "gost":  # «ГОСТ Р 7.0.97-2016 «…»»: у стандарта нет «№» и даты в ссылке
+        return f"ГОСТ {act.number}{title}"
     kind = KINDS.get(act.kind, act.kind)
     adopted = f" от {act.adopted_at:%d.%m.%Y}" if act.adopted_at else ""
-    title = f" «{act.title}»" if act.title else ""
     return f"{kind}{adopted} № {act.number}{title}"
 
 
@@ -130,6 +132,76 @@ def edition_at(db: Session, act_id: int, when: date) -> NpaEdition | None:
 
 def log_change(db: Session, act: NpaAct, change: str, user_id: int | None, **details: Any) -> None:
     db.add(NpaChangeLog(act_id=act.id, change=change, user_id=user_id, details=details))
+
+
+@dataclass(frozen=True)
+class RegistryEntry:
+    """Сведения об акте без текста: ГОСТ из реестра Росстандарта, ДСП-приказ и т. п."""
+
+    kind: str
+    number: str
+    adopted_at: date | None = None
+    title: str = ""
+    issuer: str = ""
+    repealed_at: date | None = None
+    repealed_note: str = ""
+
+
+def upsert_registry(
+    db: Session,
+    entries: Sequence[RegistryEntry],
+    organization_id: int | None,
+    user_id: int | None,
+) -> dict[str, int]:
+    """Создать недостающие акты и обновить сведения у имеющихся; редакции не трогаются.
+
+    Отмену реестр только ставит, но не снимает: её мог поставить администратор вручную.
+    """
+    scope = (
+        NpaAct.organization_id.is_(None)
+        if organization_id is None
+        else NpaAct.organization_id == organization_id
+    )
+    keyed = {canonical_key(e.kind, e.number, e.adopted_at): e for e in entries}
+    existing = {
+        a.canonical_key: a
+        for a in db.scalars(select(NpaAct).where(scope, NpaAct.canonical_key.in_(list(keyed))))
+    }
+    created = updated = 0
+    for key, e in keyed.items():
+        act = existing.get(key)
+        if act is None:
+            act = NpaAct(
+                organization_id=organization_id,
+                kind=e.kind,
+                number=e.number,
+                adopted_at=e.adopted_at,
+                title=e.title,
+                issuer=e.issuer,
+                canonical_key=key,
+            )
+            db.add(act)
+            db.flush()
+            log_change(db, act, "added", user_id, label=act_label(act), source="registry")
+            created += 1
+        elif (
+            (e.title and e.title != act.title)
+            or (e.issuer and e.issuer != act.issuer)
+            or (e.repealed_at and e.repealed_at != act.repealed_at)
+        ):
+            act.title, act.issuer = e.title or act.title, e.issuer or act.issuer
+            updated += 1
+        if e.repealed_at and e.repealed_at != act.repealed_at:
+            act.repealed_at, act.repealed_note = e.repealed_at, e.repealed_note
+            log_change(
+                db,
+                act,
+                "repealed",
+                user_id,
+                repealed_at=e.repealed_at.isoformat(),
+                note=e.repealed_note,
+            )
+    return {"created": created, "updated": updated}
 
 
 @dataclass

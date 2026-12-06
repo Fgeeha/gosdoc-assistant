@@ -74,7 +74,15 @@ _ACT = re.compile(
     + r"))?"
 )
 _BARE_FZ = re.compile(r"(?<![\w-])(?:№|N)?\s*(\d{1,4}-ФК?З)(?![\w-])")
-_GOST = re.compile(r"ГОСТ(?:\s+Р)?(?:\s+ИСО(?:/МЭК)?)?\s+[\d.]+-\d{2,4}")
+_DASH = r"\s*[-‐‑–—]\s*"  # Word заменяет дефис на тире, иногда с пробелами
+# «ГОСТ Р 34.11-2012», «ГОСТ Р ИСО/МЭК 27001-2021», «ГОСТ Р 12.4.276-1-2012» (номер части),
+# «ГОСТ Р ЕН ИСО 2719-2008», «ГОСТ IEC 61508-1-2012». Год — последняя группа, за которой
+# не идёт ещё одна «-цифры»: иначе от «5832-11-2014» осталось бы «5832-11».
+_GOST_PREFIX = r"(?:ЕН|ИСО|МЭК|EN|ISO|IEC|ASTM)"
+_GOST = re.compile(
+    rf"ГОСТ(?:\s+[РP])?(?:\s+{_GOST_PREFIX}(?:/(?:{_GOST_PREFIX}|ТС|TS|ТО|TR|PAS))*)*"
+    rf"\s+\d[\d.]*(?:{_DASH}\d[\d.]*)*?{_DASH}\d{{2,4}}(?!\.?\d)(?!{_DASH}\d)"
+)
 _EDITION = re.compile(r"\(?\s*в\s+ред(?:\.|акции)\s+от\s+(" + _DATE + r")\s*\)?", re.IGNORECASE)
 _ARTICLE = re.compile(
     r"(?:(?:ч\.|част\w*)\s*(?P<part>\d+(?:\.\d+)?)\s+)?(?:ст\.|стать\w*)\s*(?P<article>\d+(?:\.\d+)*)"
@@ -100,10 +108,16 @@ def parse_date(text: str) -> date | None:
 LAW_KINDS = ("federal_law", "federal_constitutional_law", "regional_law")
 
 
+def gost_number(designation: str) -> str:
+    """«ГОСТ Р 7.0.97 – 2016» → «Р 7.0.97-2016»: как номер хранится и показывается."""
+    number = re.sub(_DASH, "-", re.sub(r"^ГОСТ\s+", "", designation.strip()))
+    return re.sub(r"^P(?=\s)", "Р", re.sub(r"\s+", " ", number))  # латинская P → Р
+
+
 def canonical_key(kind: str, number: str, adopted_at: date | None) -> str:
-    number = re.sub(r"\s+", "", number).upper().replace("N", "№").lstrip("№")
     if kind == "gost":
-        return f"{kind}:{number}"
+        return f"{kind}:" + re.sub(r"\s+", "", gost_number(number)).upper()
+    number = re.sub(r"\s+", "", number).upper().replace("N", "№").lstrip("№")
     if kind in LAW_KINDS:  # номера законов повторяются по годам: 273-ФЗ есть и в 2008, и в 2012
         return f"{kind}:{number}:{adopted_at.year}" if adopted_at else f"{kind}:{number}"
     return f"{kind}:{number}:{adopted_at.isoformat() if adopted_at else '?'}"
@@ -184,8 +198,9 @@ def extract_refs(paragraphs: list[str]) -> list[NpaRef]:
                 )
             )
         for m in _GOST.finditer(text):
-            number = re.sub(r"^ГОСТ\s+", "", m.group(0))
-            refs.append(NpaRef(m.group(0), "gost", number, None, None, None, None, i))
+            refs.append(
+                NpaRef(m.group(0), "gost", gost_number(m.group(0)), None, None, None, None, i)
+            )
     return refs
 
 
