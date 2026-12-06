@@ -29,7 +29,7 @@ def test_sync_logs_each_prompt_version_once() -> None:
         return httpx.Response(200, json={})
 
     prompts = collect_prompts()
-    assert {p.module for p in prompts} == {"tables", "letters", "docs_check"}
+    assert {p.module for p in prompts} == {"tables", "letters", "docs_check", "docs_revise"}
     client = MlflowClient(
         Settings(mlflow_url="http://mlflow", llm_model="m1"), transport=httpx.MockTransport(handler)
     )
@@ -44,3 +44,10 @@ def test_collect_prompts_includes_org_overrides() -> None:
     extra = [p for p in letters if "+org-" in p.version]
     assert len(letters) == len(base) + 1  # повторы и организации без правок не дублируются
     assert extra[0].version.startswith("cover-") and extra[0].text.startswith("Пиши коротко.")
+
+
+def test_collect_prompts_includes_revise_override() -> None:
+    custom = {"docs_revise_prompt": "Только по замечаниям."}
+    revise = [p for p in collect_prompts([custom, custom]) if p.module == "docs_revise"]
+    assert [p.version.split("+")[0] for p in revise] == ["docs-revise-v1"] * 2
+    assert revise[1].text.startswith("Только по замечаниям.")

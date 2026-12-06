@@ -268,7 +268,7 @@ def test_letter_prompt_override(
     custom = r.json()
     assert custom["custom"] and custom["version"].startswith(default["version"] + "+org-")
     audit = c.get("/api/admin/audit", params={"action": "letters.prompt_updated"}).json()
-    assert audit[0]["object_id"] == "citizen_reply"
+    assert (audit[0]["object_type"], audit[0]["object_id"]) == ("letter_prompt", "citizen_reply")
 
     login(c, author.login)
     letter = new_letter(c)

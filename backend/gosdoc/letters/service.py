@@ -1,6 +1,5 @@
 """Логика писем: черновик текста от модели, реквизиты, проверки, DOCX и PDF."""
 
-import hashlib
 import importlib
 import json
 import logging
@@ -22,7 +21,7 @@ from gosdoc.core.audit import audit
 from gosdoc.core.config import Settings
 from gosdoc.core.db import Job, Organization, StoredFile
 from gosdoc.core.files import save_file
-from gosdoc.core.llm import LLMClient
+from gosdoc.core.llm import LLMClient, SystemPrompt, org_prompt, override
 from gosdoc.core.storage import FileStorage
 from gosdoc.letters.deadlines import Calendar, citizen_appeal_deadline
 from gosdoc.letters.gost import LetterDoc, build_docx, render_blank
@@ -58,13 +57,6 @@ def _clean_body(raw: Any, fallback: dict[str, Any]) -> dict[str, Any]:
     return body
 
 
-@dataclass(frozen=True)
-class SystemPrompt:
-    text: str
-    version: str
-    custom: bool
-
-
 def system_prompt(letter_type: str, settings: dict[str, Any]) -> SystemPrompt:
     """Системная часть промпта и её версия с учётом правки администратора организации.
 
@@ -72,10 +64,7 @@ def system_prompt(letter_type: str, settings: dict[str, Any]) -> SystemPrompt:
     """
     cfg = letter_types()[letter_type]
     custom = (settings.get("letter_prompts") or {}).get(letter_type)
-    if not custom:
-        return SystemPrompt(cfg["system"], cfg["version"], custom=False)
-    sha = hashlib.sha256(custom.encode()).hexdigest()[:8]
-    return SystemPrompt(custom, f"{cfg['version']}+org-{sha}", custom=True)
+    return org_prompt(cfg["system"], cfg["version"], custom)
 
 
 def with_system_prompt(
@@ -83,10 +72,11 @@ def with_system_prompt(
 ) -> dict[str, Any]:
     """Новые настройки организации с правкой промпта; None или стандартный текст — сброс."""
     prompts = dict(settings.get("letter_prompts") or {})
-    if text is None or text.strip() == letter_types()[letter_type]["system"].strip():
+    value = override(letter_types()[letter_type]["system"], text)
+    if value is None:
         prompts.pop(letter_type, None)
     else:
-        prompts[letter_type] = text
+        prompts[letter_type] = value
     return {**settings, "letter_prompts": prompts}
 
 

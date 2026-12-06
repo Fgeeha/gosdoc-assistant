@@ -4,11 +4,12 @@ import dramatiq
 from gosdoc.core.config import get_settings
 from gosdoc.core.db import get_sessionmaker
 from gosdoc.core.files import cleanup_expired_files
+from gosdoc.core.llm import LLMClient
 from gosdoc.core.logging import setup_logging
 from gosdoc.core.queue import get_broker
 from gosdoc.core.storage import get_storage
 from gosdoc.docs_check.npa import make_backends
-from gosdoc.docs_check.service import run_check_job, run_index_job
+from gosdoc.docs_check.service import run_check_job, run_index_job, run_revise_job
 from gosdoc.letters.service import run_pdf_job
 from gosdoc.tables.service import run_table_job
 
@@ -53,3 +54,12 @@ def process_docs_check(job_id: int) -> None:
         get_settings(),
         job_id,
     )
+
+
+@dramatiq.actor(queue_name="docs_check", max_retries=0, time_limit=60 * 60 * 1000)
+def process_docs_revise(job_id: int) -> None:
+    llm = LLMClient(get_settings())
+    try:
+        run_revise_job(get_sessionmaker(), get_storage(), llm, get_settings(), job_id)
+    finally:
+        llm.close()

@@ -4,6 +4,7 @@ import datetime as dt
 import io
 import zipfile
 from collections import defaultdict
+from dataclasses import asdict
 from pathlib import PurePath
 from typing import Any
 
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from gosdoc.api.deps import audit_request, current_user, require_roles
 from gosdoc.api.files import job_input_names, readable_file
 from gosdoc.core.config import get_settings
-from gosdoc.core.db import Job, User, get_db
+from gosdoc.core.db import Job, Organization, User, get_db
 from gosdoc.core.files import FileTooLarge, save_file
 from gosdoc.core.queue import Enqueue, enqueue_after_commit, get_enqueue
 from gosdoc.core.repository import OrgRepository
@@ -38,6 +39,7 @@ from gosdoc.docs_check.npa import (
     visible_acts,
 )
 from gosdoc.docs_check.npa_refs import KINDS, canonical_key, extract_refs, gost_number, parse_header
+from gosdoc.docs_check.revise import REVISE_JOB, system_prompt
 from gosdoc.docs_check.service import CHECK_JOB
 
 router = APIRouter(prefix="/api/docs-check", tags=["docs_check"])
@@ -550,3 +552,78 @@ def set_verdict(
         details={"verdict": body.verdict, "kind": finding.kind},
     )
     return finding
+
+
+# --- Актуализация ИИ -----------------------------------------------------------------
+
+
+def _last_revision(db: Session, user: User, check_job_id: int) -> Job | None:
+    return db.scalar(
+        select(Job)
+        .where(
+            Job.organization_id == user.organization_id,
+            Job.kind == REVISE_JOB,
+            Job.created_by == user.id,
+            Job.params["check_job_id"].as_integer() == check_job_id,
+        )
+        .order_by(Job.id.desc())
+        .limit(1)
+    )
+
+
+def _revision_out(job: Job) -> dict[str, Any]:
+    return {"id": job.id, "status": job.status, "error": job.error, "result": job.result}
+
+
+@router.post("/jobs/{job_id}/revise", status_code=201)
+def create_revision(
+    job_id: int,
+    request: Request,
+    db: Session = Depends(get_db, scope="function"),
+    user: User = Depends(current_user),
+    enqueue: Enqueue = Depends(get_enqueue),
+) -> dict[str, Any]:
+    """Предложение модели по абзацам с замечаниями. Учитываются замечания на момент
+    запуска, кроме отклонённых сотрудником и «к сведению» (акта нет в базе — править нечего)."""
+    check, report = _job_report(db, user, job_id)
+    if check.input_file_id is None:
+        raise HTTPException(409, "Исходный документ удалён (истёк срок хранения)")
+    if (last := _last_revision(db, user, job_id)) and last.status in ("queued", "running"):
+        raise HTTPException(409, "Актуализация уже выполняется")
+    org = db.get(Organization, user.organization_id)
+    finding_ids = db.scalars(
+        select(Finding.id).where(
+            Finding.report_id == report.id,
+            Finding.severity != "info",
+            Finding.user_verdict.is_distinct_from("rejected"),
+        )
+    ).all()
+    job = OrgRepository(Job, db, user.organization_id).add(
+        Job(
+            kind=REVISE_JOB,
+            status="queued",
+            input_file_id=check.input_file_id,
+            params={
+                "check_job_id": check.id,
+                "finding_ids": list(finding_ids),
+                "prompt": asdict(system_prompt(org.settings if org else {})),
+            },
+            result={},
+            created_by=user.id,
+        )
+    )
+    audit_request(db, request, user, "docs_check.revise", object_type="job", object_id=job.id)
+    enqueue_after_commit(db, enqueue, "docs_check", "process_docs_revise", [job.id])
+    return _revision_out(job)
+
+
+@router.get("/jobs/{job_id}/revision")
+def get_revision(
+    job_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)
+) -> dict[str, Any]:
+    """Последняя актуализация по проверке."""
+    _job_report(db, user, job_id)
+    job = _last_revision(db, user, job_id)
+    if job is None:
+        raise HTTPException(404, "Актуализация не запускалась")
+    return _revision_out(job)
