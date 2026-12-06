@@ -3,6 +3,7 @@
 import datetime as dt
 import io
 import zipfile
+from collections import defaultdict
 from pathlib import PurePath
 from typing import Any
 
@@ -28,8 +29,15 @@ from gosdoc.docs_check.models import (
     NpaChunk,
     NpaEdition,
 )
-from gosdoc.docs_check.npa import act_label, add_edition, log_change, visible_acts
-from gosdoc.docs_check.npa_refs import KINDS, parse_header
+from gosdoc.docs_check.npa import (
+    RegistryEntry,
+    act_label,
+    add_edition,
+    log_change,
+    upsert_registry,
+    visible_acts,
+)
+from gosdoc.docs_check.npa_refs import KINDS, canonical_key, extract_refs, gost_number, parse_header
 from gosdoc.docs_check.service import CHECK_JOB
 
 router = APIRouter(prefix="/api/docs-check", tags=["docs_check"])
@@ -77,6 +85,27 @@ class ActPatch(BaseModel):
     repealed_note: str = Field(default="", max_length=2000)
 
 
+class RegistryItem(BaseModel):
+    kind: str = Field(max_length=30)
+    number: str = Field(min_length=1, max_length=100)
+    adopted_at: dt.date | None = None
+    title: str = Field(default="", max_length=1000)
+    issuer: str = Field(default="", max_length=300)
+    repealed_at: dt.date | None = None
+    repealed_note: str = Field(default="", max_length=2000)
+
+
+class RegistryIn(BaseModel):
+    shared: bool = False
+    acts: list[RegistryItem] = Field(min_length=1, max_length=5000)
+
+
+class RegistryOut(BaseModel):
+    created: int
+    updated: int
+    skipped: list[str]
+
+
 class UploadOut(BaseModel):
     name: str
     ok: bool
@@ -119,10 +148,15 @@ class VerdictIn(BaseModel):
     verdict: str = Field(pattern="^(accepted|rejected)$")
 
 
-def _act_out(db: Session, act: NpaAct) -> ActOut:
-    editions = db.scalars(
-        select(NpaEdition).where(NpaEdition.act_id == act.id).order_by(NpaEdition.effective_from)
-    )
+def _act_out(db: Session, act: NpaAct, editions: list[NpaEdition] | None = None) -> ActOut:
+    if editions is None:
+        editions = list(
+            db.scalars(
+                select(NpaEdition)
+                .where(NpaEdition.act_id == act.id)
+                .order_by(NpaEdition.effective_from)
+            )
+        )
     return ActOut(
         id=act.id,
         organization_id=act.organization_id,
@@ -164,7 +198,16 @@ def list_acts(
         .where(visible_acts(user.organization_id))
         .order_by(NpaAct.kind, NpaAct.number)
     )
-    return [_act_out(db, a) for a in acts]
+    # Редакции всех актов одним запросом: в базе тысячи ГОСТов без редакций.
+    editions: dict[int, list[NpaEdition]] = defaultdict(list)
+    for e in db.scalars(
+        select(NpaEdition)
+        .join(NpaAct, NpaAct.id == NpaEdition.act_id)
+        .where(visible_acts(user.organization_id))
+        .order_by(NpaEdition.effective_from)
+    ):
+        editions[e.act_id].append(e)
+    return [_act_out(db, a, editions[a.id]) for a in acts]
 
 
 @npa_router.get("/acts/{act_id}", response_model=ActOut)
@@ -285,6 +328,47 @@ def upload_npa(
     )
     enqueue_after_commit(db, enqueue, "npa", "index_npa_edition", queued)
     return out
+
+
+def _gost_recognized(number: str) -> bool:
+    """Ссылка «ГОСТ <номер>» в документе найдёт этот стандарт, только если парсер её узнаёт."""
+    refs = extract_refs([f"ГОСТ {number}"])
+    return len(refs) == 1 and refs[0].key == canonical_key("gost", number, None)
+
+
+@npa_router.post("/registry", response_model=RegistryOut)
+def import_registry(
+    body: RegistryIn,
+    request: Request,
+    db: Session = Depends(get_db, scope="function"),
+    user: User = Depends(npa_admin),
+) -> RegistryOut:
+    """Акты без текста (реестр ГОСТов, ДСП-приказы): ссылка находится, отмена сверяется."""
+    if body.shared and "sys_admin" not in user.roles:
+        raise HTTPException(403, "Общие акты загружает администратор системы")
+    entries: list[RegistryEntry] = []
+    skipped: list[str] = []
+    for item in body.acts:
+        number = gost_number(item.number) if item.kind == "gost" else item.number.strip()
+        if item.kind not in KINDS or (item.kind == "gost" and not _gost_recognized(number)):
+            skipped.append(f"{item.kind}: {item.number}")
+            continue
+        entries.append(
+            RegistryEntry(
+                kind=item.kind,
+                number=number,
+                adopted_at=item.adopted_at,
+                title=item.title.strip(),
+                issuer=item.issuer.strip(),
+                repealed_at=item.repealed_at,
+                repealed_note=item.repealed_note.strip(),
+            )
+        )
+    counts = upsert_registry(db, entries, None if body.shared else user.organization_id, user.id)
+    audit_request(
+        db, request, user, "npa.registry_imported", details={**counts, "skipped": len(skipped)}
+    )
+    return RegistryOut(**counts, skipped=skipped)
 
 
 @npa_router.patch("/acts/{act_id}", response_model=ActOut)
