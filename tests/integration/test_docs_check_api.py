@@ -228,3 +228,64 @@ def test_same_law_number_in_different_years(sessions: sessionmaker[Session]) -> 
         db.flush()
         (only,) = check_ref(db, 1, ref, ["текст"], date.today())
         assert only.severity == "warning" and "25.12.2008" in only.message
+
+
+def test_gost_registry_without_text(client: TestClient, make_user: MakeUser) -> None:
+    """Реестр ГОСТов: акты без редакций, отмена ставится, нераспознанное пропускается."""
+    login(client, make_user(roles=["npa_admin", "user"], org_id=3000).login)
+    acts = [
+        {"kind": "gost", "number": "ГОСТ Р 34.11-2012", "title": "Функция хэширования"},
+        {
+            "kind": "gost",
+            "number": "Р 34.11–94",
+            "repealed_at": "2013-01-01",
+            "repealed_note": "Заменён: ГОСТ Р 34.11-2012.",
+        },
+        {"kind": "gost", "number": "ГОСТ Р ИСО/МЭК МФС 10607-1-94"},
+        {"kind": "unknown", "number": "1"},
+    ]
+    assert client.post("/api/npa/registry", json={"shared": True, "acts": acts}).status_code == 403
+    r = client.post("/api/npa/registry", json={"acts": acts})
+    assert r.json() == {
+        "created": 2,
+        "updated": 0,
+        "skipped": ["gost: ГОСТ Р ИСО/МЭК МФС 10607-1-94", "unknown: 1"],
+    }
+    # Повтор ничего не меняет; новое название обновляет акт.
+    acts[0]["title"] = "Информационная технология. Функция хэширования"
+    assert client.post("/api/npa/registry", json={"acts": acts}).json()["updated"] == 1
+    mine = {
+        a["number"]: a for a in client.get("/api/npa/acts").json() if a["organization_id"] == 3000
+    }
+    assert mine["Р 34.11-2012"]["label"] == (
+        "ГОСТ Р 34.11-2012 «Информационная технология. Функция хэширования»"
+    )
+    assert (
+        mine["Р 34.11-2012"]["editions"] == [] and mine["Р 34.11-94"]["repealed_at"] == "2013-01-01"
+    )
+
+
+def test_gost_reference_checked_against_registry(sessions: sessionmaker[Session]) -> None:
+    """Ссылка на отменённый ГОСТ — критично; на неизвестный — «проверьте, действует ли»."""
+    from datetime import date
+
+    from gosdoc.docs_check.npa import RegistryEntry, upsert_registry
+    from gosdoc.docs_check.npa_refs import extract_refs
+
+    with sessions.begin() as db:
+        upsert_registry(
+            db,
+            [
+                RegistryEntry(
+                    "gost", "28147-89", None, "", "", date(2019, 6, 1), "Заменён: ГОСТ 34.12-2018."
+                )
+            ],
+            None,
+            None,
+        )
+    text = ["Шифрование по ГОСТ 28147–89 и ГОСТ Р 99999-2030."]
+    with sessions() as db:
+        old, unknown = (check_ref(db, 1, r, text, date.today()) for r in extract_refs(text))
+    assert old[0].severity == "critical" and "ГОСТ 34.12-2018" in old[0].message
+    assert old[0].norm.startswith("ГОСТ 28147-89")
+    assert unknown[0].severity == "info" and "Стандарт не найден" in unknown[0].message

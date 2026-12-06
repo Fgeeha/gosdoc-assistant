@@ -103,13 +103,12 @@ def check_ref(
     }
     act = find_act(db, organization_id, ref.key)
     if act is None:
-        return [
-            FindingDraft(
-                severity="info",
-                message="Акт не найден в нормативной базе — проверьте ссылку вручную",
-                **base,
-            )
-        ]
+        missing = (
+            "Стандарт не найден в нормативной базе — проверьте, действует ли он"
+            if ref.kind == "gost"
+            else "Акт не найден в нормативной базе — проверьте ссылку вручную"
+        )
+        return [FindingDraft(severity="info", message=missing, **base)]
     label = act_label(act)
     found: list[FindingDraft] = []
     wrong_date = None
