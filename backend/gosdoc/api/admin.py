@@ -1,6 +1,7 @@
 """Администрирование: пользователи и журнал аудита (роль sys_admin)."""
 
 import re
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Annotated, Any
 
@@ -20,7 +21,9 @@ from gosdoc.core.auth import (
 )
 from gosdoc.core.config import get_settings
 from gosdoc.core.db import AuditLog, Organization, User, get_db
+from gosdoc.core.llm import SystemPrompt
 from gosdoc.core.repository import OrgRepository
+from gosdoc.docs_check import revise
 from gosdoc.letters.models import Holiday
 from gosdoc.letters.service import (
     DEFAULT_NUMBER_PATTERN,
@@ -377,7 +380,7 @@ def delete_holiday(
 MAX_PROMPT_CHARS = 8000
 
 
-class LetterPromptOut(BaseModel):
+class PromptOut(BaseModel):
     type: str
     name: str
     default: str
@@ -386,7 +389,7 @@ class LetterPromptOut(BaseModel):
     version: str
 
 
-class LetterPromptIn(BaseModel):
+class PromptIn(BaseModel):
     system: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
 
 
@@ -397,10 +400,10 @@ def _letter_type(letter_type: str) -> dict[str, Any]:
     return cfg
 
 
-def _prompt_out(letter_type: str, settings: dict[str, Any]) -> LetterPromptOut:
+def _prompt_out(letter_type: str, settings: dict[str, Any]) -> PromptOut:
     cfg = letter_types()[letter_type]
     prompt = system_prompt(letter_type, settings)
-    return LetterPromptOut(
+    return PromptOut(
         type=letter_type,
         name=cfg["name"],
         default=cfg["system"],
@@ -410,57 +413,141 @@ def _prompt_out(letter_type: str, settings: dict[str, Any]) -> LetterPromptOut:
     )
 
 
-def _set_letter_prompt(
-    db: Session, request: Request, admin: User, letter_type: str, text: str | None
-) -> LetterPromptOut:
-    """Сохраняет правку (text=None — сброс); журнал пишется только при изменении."""
-    _letter_type(letter_type)
+def _save_prompt(
+    db: Session,
+    request: Request,
+    admin: User,
+    *,
+    current: Callable[[dict[str, Any]], SystemPrompt],
+    update: Callable[[dict[str, Any]], dict[str, Any]],
+    module: str,
+    object_type: str,
+    object_id: str,
+) -> dict[str, Any]:
+    """Сохраняет правку промпта в настройках организации; журнал — только при изменении:
+    `<module>.prompt_updated` / `<module>.prompt_reset`."""
     org = _org(db, admin, lock=True)
-    before = system_prompt(letter_type, org.settings or {})
+    before = current(org.settings or {})
     # JSONB: новый объект, иначе SQLAlchemy не заметит изменения.
-    org.settings = with_system_prompt(org.settings or {}, letter_type, text)
-    out = _prompt_out(letter_type, org.settings)
-    if out.version != before.version:
+    org.settings = update(org.settings or {})
+    after = current(org.settings)
+    if after.version != before.version:
         audit_request(
             db,
             request,
             admin,
-            "letters.prompt_updated" if out.custom else "letters.prompt_reset",
-            object_type="letter_prompt",
-            object_id=letter_type,
-            # Полный текст — чтобы версию из письма можно было восстановить по журналу.
-            details={"prompt_version": out.version, "system": out.system if out.custom else ""},
+            f"{module}.prompt_updated" if after.custom else f"{module}.prompt_reset",
+            object_type=object_type,
+            object_id=object_id,
+            # Полный текст — чтобы версию из результата можно было восстановить по журналу.
+            details={"prompt_version": after.version, "system": after.text if after.custom else ""},
         )
-    return out
+    return org.settings
 
 
-@router.get("/letter-prompts", response_model=list[LetterPromptOut])
+def _set_letter_prompt(
+    db: Session, request: Request, admin: User, letter_type: str, text: str | None
+) -> PromptOut:
+    """Сохраняет правку (text=None — сброс)."""
+    _letter_type(letter_type)
+    settings = _save_prompt(
+        db,
+        request,
+        admin,
+        current=lambda s: system_prompt(letter_type, s),
+        update=lambda s: with_system_prompt(s, letter_type, text),
+        module="letters",
+        object_type="letter_prompt",
+        object_id=letter_type,
+    )
+    return _prompt_out(letter_type, settings)
+
+
+@router.get("/letter-prompts", response_model=list[PromptOut])
 def list_letter_prompts(
     db: Session = Depends(get_db, scope="function"), admin: User = Depends(admin_only)
-) -> list[LetterPromptOut]:
+) -> list[PromptOut]:
     settings = _org(db, admin).settings or {}
     return [_prompt_out(t, settings) for t in letter_types()]
 
 
-@router.put("/letter-prompts/{letter_type}", response_model=LetterPromptOut)
+@router.put("/letter-prompts/{letter_type}", response_model=PromptOut)
 def update_letter_prompt(
     letter_type: str,
-    body: LetterPromptIn,
+    body: PromptIn,
     request: Request,
     db: Session = Depends(get_db, scope="function"),
     admin: User = Depends(admin_only),
-) -> LetterPromptOut:
+) -> PromptOut:
     text = body.system.strip()
     if not text:
         raise HTTPException(400, "Промпт не может быть пустым")
     return _set_letter_prompt(db, request, admin, letter_type, text)
 
 
-@router.delete("/letter-prompts/{letter_type}", response_model=LetterPromptOut)
+@router.delete("/letter-prompts/{letter_type}", response_model=PromptOut)
 def reset_letter_prompt(
     letter_type: str,
     request: Request,
     db: Session = Depends(get_db, scope="function"),
     admin: User = Depends(admin_only),
-) -> LetterPromptOut:
+) -> PromptOut:
     return _set_letter_prompt(db, request, admin, letter_type, None)
+
+
+# --- Промпт актуализации ИИ ----------------------------------------------------------
+
+
+def _revise_out(settings: dict[str, Any]) -> PromptOut:
+    prompt = revise.system_prompt(settings)
+    return PromptOut(
+        type=revise.REVISE_JOB,
+        name=revise.PROMPT_NAME,
+        default=revise.system_prompt({}).text,
+        system=prompt.text,
+        custom=prompt.custom,
+        version=prompt.version,
+    )
+
+
+def _set_revise_prompt(db: Session, request: Request, admin: User, text: str | None) -> PromptOut:
+    settings = _save_prompt(
+        db,
+        request,
+        admin,
+        current=revise.system_prompt,
+        update=lambda s: revise.with_system_prompt(s, text),
+        module=revise.REVISE_JOB,
+        object_type="revise_prompt",
+        object_id=revise.REVISE_JOB,
+    )
+    return _revise_out(settings)
+
+
+@router.get("/revise-prompt", response_model=PromptOut)
+def get_revise_prompt(
+    db: Session = Depends(get_db, scope="function"), admin: User = Depends(admin_only)
+) -> PromptOut:
+    return _revise_out(_org(db, admin).settings or {})
+
+
+@router.put("/revise-prompt", response_model=PromptOut)
+def update_revise_prompt(
+    body: PromptIn,
+    request: Request,
+    db: Session = Depends(get_db, scope="function"),
+    admin: User = Depends(admin_only),
+) -> PromptOut:
+    text = body.system.strip()
+    if not text:
+        raise HTTPException(400, "Промпт не может быть пустым")
+    return _set_revise_prompt(db, request, admin, text)
+
+
+@router.delete("/revise-prompt", response_model=PromptOut)
+def reset_revise_prompt(
+    request: Request,
+    db: Session = Depends(get_db, scope="function"),
+    admin: User = Depends(admin_only),
+) -> PromptOut:
+    return _set_revise_prompt(db, request, admin, None)

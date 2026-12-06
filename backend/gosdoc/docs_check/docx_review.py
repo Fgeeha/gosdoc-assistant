@@ -26,6 +26,23 @@ def comment_text(f: FindingDraft) -> str:
     return "\n".join(lines)
 
 
+def open_docx(original: bytes, filename: str, paragraphs: Sequence[str]) -> DocumentType:
+    """Исходный DOCX или, для других форматов, новый DOCX из извлечённого текста."""
+    if PurePath(filename).suffix.lower() == ".docx":
+        return Document(io.BytesIO(original))
+    doc: DocumentType = Document()
+    for text in paragraphs:
+        doc.add_paragraph(text)
+    return doc
+
+
+def all_paragraphs(doc: DocumentType) -> list[Paragraph]:
+    """Абзацы текста и ячеек таблиц."""
+    return list(doc.paragraphs) + [
+        p for t in doc.tables for r in t.rows for c in r.cells for p in c.paragraphs
+    ]
+
+
 def _anchor(paragraphs: list[Paragraph], fragment: str) -> Paragraph | None:
     probe = fragment[:60].strip()
     for p in paragraphs:
@@ -38,17 +55,10 @@ def reviewed_docx(
     original: bytes, filename: str, paragraphs: Sequence[str], findings: Sequence[FindingDraft]
 ) -> bytes:
     """Для DOCX — исходный документ с примечаниями; для других форматов — текст в новом DOCX."""
-    if PurePath(filename).suffix.lower() == ".docx":
-        doc: DocumentType = Document(io.BytesIO(original))
-    else:
-        doc = Document()
-        for text in paragraphs:
-            doc.add_paragraph(text)
-    all_paragraphs = list(doc.paragraphs) + [
-        p for t in doc.tables for r in t.rows for c in r.cells for p in c.paragraphs
-    ]
+    doc = open_docx(original, filename, paragraphs)
+    targets = all_paragraphs(doc)
     for f in findings:
-        target = _anchor(all_paragraphs, f.doc_fragment) or doc.paragraphs[0]
+        target = _anchor(targets, f.doc_fragment) or doc.paragraphs[0]
         runs = target.runs or [target.add_run("")]
         doc.add_comment(runs, text=comment_text(f), author=AUTHOR, initials="ГД")
     buf = io.BytesIO()

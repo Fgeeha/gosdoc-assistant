@@ -26,18 +26,25 @@ class PromptVersion:
 
 
 def collect_prompts(org_settings: Iterable[dict[str, Any]] = ()) -> list[PromptVersion]:
-    """Промпты из файлов и правки системных промптов писем из настроек организаций."""
+    """Промпты из файлов и правки системных промптов (письма, актуализация) из настроек организаций."""
+    from gosdoc.docs_check import revise
     from gosdoc.docs_check.checker import _prompt
     from gosdoc.letters.service import letter_types, system_prompt
     from gosdoc.tables.mapping import _PROMPT, PROMPT_VERSION
 
     out = [PromptVersion("tables", PROMPT_VERSION, _PROMPT)]
     letters: dict[str, PromptVersion] = {}
+    revisions: dict[str, PromptVersion] = {}
     for settings in [{}, *org_settings]:
         for letter_type, cfg in letter_types().items():
             sp = system_prompt(letter_type, settings)
             letters[sp.version] = PromptVersion("letters", sp.version, sp.text + "\n" + cfg["user"])
+        sp = revise.system_prompt(settings)
+        revisions[sp.version] = PromptVersion(
+            "docs_revise", sp.version, sp.text + "\n" + revise._prompt()["user"]
+        )
     out += letters.values()
+    out += revisions.values()
     p = _prompt()
     out.append(PromptVersion("docs_check", p["version"], p["system"] + "\n" + p["user"]))
     return out

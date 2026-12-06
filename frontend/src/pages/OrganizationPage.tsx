@@ -2,6 +2,7 @@ import { App, Button, Card, DatePicker, Form, Input, List, Space, Switch, Table,
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import RevisePromptCard from "./docs/RevisePromptCard";
 import LetterPromptsCard from "./letters/LetterPromptsCard";
 import type { Blank } from "./letters/types";
 
@@ -115,6 +116,8 @@ export default function OrganizationPage() {
       </Card>
 
       <LetterPromptsCard />
+
+      <RevisePromptCard />
 
       <Card title="Производственный календарь: переносы">
         <Space wrap style={{ marginBottom: 16 }}>

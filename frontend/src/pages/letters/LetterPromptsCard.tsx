@@ -1,15 +1,7 @@
-import { App, Button, Card, Input, Popconfirm, Space, Tabs, Tag, Typography } from "antd";
+import { App, Card, Space, Tabs, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
-
-interface LetterPrompt {
-  type: string;
-  name: string;
-  default: string;
-  system: string;
-  custom: boolean;
-  version: string;
-}
+import PromptEditor, { type Prompt as LetterPrompt } from "../PromptEditor";
 
 // Системная часть промпта по типам писем: тон, стиль, запреты. Формат ответа модели
 // задаётся в коде и здесь не правится.
@@ -51,44 +43,24 @@ export default function LetterPromptsCard() {
         Формат ответа модели задан в системе и здесь не меняется. Проверьте результат в песочнице писем.
       </Typography.Paragraph>
       <Tabs
-        items={prompts.map((p) => {
-          const draft = drafts[p.type] ?? "";
-          const dirty = draft !== p.system;
-          return {
-            key: p.type,
-            label: (
-              <Space size={4}>
-                {p.name}
-                {p.custom && <Tag color="blue">изменён</Tag>}
-              </Space>
-            ),
-            children: (
-              <Space direction="vertical" style={{ width: "100%" }}>
-                <Input.TextArea
-                  autoSize={{ minRows: 6, maxRows: 20 }}
-                  maxLength={8000}
-                  showCount
-                  value={draft}
-                  onChange={(e) => setDrafts((d) => ({ ...d, [p.type]: e.target.value }))}
-                />
-                <Space wrap>
-                  <Button type="primary" disabled={!dirty || !draft.trim()} onClick={() => save(p.type)}>
-                    Сохранить
-                  </Button>
-                  <Button disabled={!dirty} onClick={() => setDrafts((d) => ({ ...d, [p.type]: p.system }))}>
-                    Отменить правку
-                  </Button>
-                  <Popconfirm title="Вернуть стандартный промпт?" disabled={!p.custom} onConfirm={() => reset(p.type)}>
-                    <Button danger disabled={!p.custom}>
-                      Сбросить к стандартному
-                    </Button>
-                  </Popconfirm>
-                  <Typography.Text type="secondary">версия: {p.version}</Typography.Text>
-                </Space>
-              </Space>
-            ),
-          };
-        })}
+        items={prompts.map((p) => ({
+          key: p.type,
+          label: (
+            <Space size={4}>
+              {p.name}
+              {p.custom && <Tag color="blue">изменён</Tag>}
+            </Space>
+          ),
+          children: (
+            <PromptEditor
+              prompt={p}
+              draft={drafts[p.type] ?? ""}
+              onDraft={(text) => setDrafts((d) => ({ ...d, [p.type]: text }))}
+              onSave={() => save(p.type)}
+              onReset={() => reset(p.type)}
+            />
+          ),
+        }))}
       />
     </Card>
   );

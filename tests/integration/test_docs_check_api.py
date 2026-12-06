@@ -14,7 +14,7 @@ from gosdoc.docs_check.checker import check_ref
 from gosdoc.docs_check.models import NpaAct
 from gosdoc.docs_check.npa import PgTextIndex, SearchBackends, find_act
 from gosdoc.docs_check.npa_refs import NpaRef, canonical_key
-from gosdoc.docs_check.service import run_check_job, run_index_job
+from gosdoc.docs_check.service import run_check_job, run_index_job, run_revise_job
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.conftest import MakeUser, login
@@ -22,6 +22,7 @@ from tests.npa_fakes import backends, checking_model
 
 pytestmark = pytest.mark.integration
 NPA = Path(__file__).parent.parent / "fixtures" / "npa"
+EXAMPLE = Path(__file__).parents[2] / "examples" / "docs-check" / "пример-положение.docx"
 
 
 @pytest.fixture
@@ -30,16 +31,23 @@ def prompts() -> list[str]:
 
 
 @pytest.fixture
+def systems() -> list[str]:
+    return []
+
+
+@pytest.fixture
 def check_client(
-    client: TestClient, sessions: sessionmaker[Session], prompts: list[str]
+    client: TestClient, sessions: sessionmaker[Session], prompts: list[str], systems: list[str]
 ) -> TestClient:
     app = client.app
     storage = app.dependency_overrides[get_storage]()  # type: ignore[attr-defined]
-    search = backends(prompts)
+    search = backends(prompts, systems)
 
     def run_now(queue: str, actor: str, item_id: int) -> None:
         if actor == "index_npa_edition":
             run_index_job(sessions, storage, search, get_settings(), item_id)
+        elif actor == "process_docs_revise":
+            run_revise_job(sessions, storage, search.llm, get_settings(), item_id)
         else:
             assert actor == "process_docs_check"
             run_check_job(sessions, storage, search, get_settings(), item_id)
@@ -289,3 +297,165 @@ def test_gost_reference_checked_against_registry(sessions: sessionmaker[Session]
     assert old[0].severity == "critical" and "ГОСТ 34.12-2018" in old[0].message
     assert old[0].norm.startswith("ГОСТ 28147-89")
     assert unknown[0].severity == "info" and "Стандарт не найден" in unknown[0].message
+
+
+def repeal_24fz(c: TestClient, org: int) -> None:
+    fz24 = next(
+        a
+        for a in c.get("/api/npa/acts").json()
+        if a["organization_id"] == org and a["number"] == "24-ФЗ"
+    )
+    c.patch(f"/api/npa/acts/{fz24['id']}", json={"repealed_at": "2006-08-08"})
+
+
+def test_ai_revision_proposes_text_with_tracked_changes(
+    check_client: TestClient, make_user: MakeUser
+) -> None:
+    """Актуализация ИИ: правки только по неотклонённым замечаниям, «было/стало» и DOCX."""
+    c = check_client
+    org = 4000
+    login(c, make_user(roles=["npa_admin", "user"], org_id=org).login)
+    assert all(x["ok"] for x in upload_npa(c, ["59-fz-2006.docx", "59-fz-2024.docx", "24-fz.html"]))
+    repeal_24fz(c, org)
+    login(c, make_user(org_id=org).login)
+    r = c.post(
+        "/api/files", files={"file": ("порядок.docx", (NPA / "checked-document.docx").read_bytes())}
+    )
+    job = c.post("/api/docs-check/jobs", json={"file_ids": [r.json()["id"]]}).json()[0]
+    assert c.get(f"/api/docs-check/jobs/{job['id']}/revision").status_code == 404
+    findings = c.get(f"/api/docs-check/jobs/{job['id']}/report").json()["findings"]
+    # Сотрудник отклоняет замечания к п. 1 — его модель не трогает.
+    for f in findings:
+        if f["doc_fragment"].startswith("1."):
+            c.post(
+                f"/api/docs-check/jobs/{job['id']}/findings/{f['id']}/verdict",
+                json={"verdict": "rejected"},
+            )
+
+    # Пока актуализация в очереди, повторный запуск отклоняется, а новые отметки
+    # на неё не влияют: замечания выбраны при нажатии кнопки.
+    enqueue = c.app.dependency_overrides[get_enqueue]  # type: ignore[attr-defined]
+    queued: list[int] = []
+    c.app.dependency_overrides[get_enqueue] = lambda: lambda q, a, i: queued.append(i)  # type: ignore[attr-defined]
+    assert c.post(f"/api/docs-check/jobs/{job['id']}/revise").status_code == 201
+    assert c.post(f"/api/docs-check/jobs/{job['id']}/revise").status_code == 409
+    late = next(f for f in findings if f["kind"] == "content")
+    c.post(
+        f"/api/docs-check/jobs/{job['id']}/findings/{late['id']}/verdict",
+        json={"verdict": "rejected"},
+    )
+    enqueue()("docs_check", "process_docs_revise", queued[0])
+    c.app.dependency_overrides[get_enqueue] = enqueue  # type: ignore[attr-defined]
+    revision = c.get(f"/api/docs-check/jobs/{job['id']}/revision").json()
+    assert revision["status"] == "done", revision
+    result = revision["result"]
+    (item,) = result["items"]
+    assert item["original"].startswith("2.") and "30 дней" in item["revised"]
+    assert "(в ред. от 04.08.2023)" in item["revised"]
+    deleted = " ".join(o["text"] for o in item["diff"] if o["op"] == "delete")
+    inserted = " ".join(o["text"] for o in item["diff"] if o["op"] == "insert")
+    assert "60" in deleted and "30" in inserted and "02.05.2006)" in deleted
+    assert len(item["changes"]) == 2
+    assert all("ст. 12 ч. 1" in ch["norm"] and ch["finding_id"] for ch in item["changes"])
+    assert result["prompt_version"] == "docs-revise-v1" and result["dropped"] == 0
+    assert result["skipped"] == 0 and result["unmatched"] == 0
+
+    doc = Document(io.BytesIO(c.get(f"/api/files/{result['docx_file_id']}/content").content))
+    body = doc.element.body.xml
+    assert ">60</w:delText>" in body and ">30</w:t>" in body
+    assert any(cm.text.startswith("Актуализация ИИ:") for cm in doc.comments)
+
+    login(c, make_user(org_id=org).login)  # чужая актуализация не видна и не запускается
+    assert c.get(f"/api/docs-check/jobs/{job['id']}/revision").status_code == 404
+    assert c.post(f"/api/docs-check/jobs/{job['id']}/revise").status_code == 404
+
+
+def test_example_document_revision(check_client: TestClient, make_user: MakeUser) -> None:
+    """Пример из examples/docs-check: правки по редакции, дате и сроку; по отменённому
+    закону замена не названа — правки нет; верный абзац не трогается."""
+    c = check_client
+    org = 5000
+    login(c, make_user(roles=["npa_admin", "user"], org_id=org).login)
+    upload_npa(c, ["59-fz-2006.docx", "59-fz-2024.docx", "152-fz.docx", "24-fz.html"])
+    repeal_24fz(c, org)
+    r = c.post("/api/files", files={"file": (EXAMPLE.name, EXAMPLE.read_bytes())})
+    job = c.post("/api/docs-check/jobs", json={"file_ids": [r.json()["id"]]}).json()[0]
+    findings = c.get(f"/api/docs-check/jobs/{job['id']}/report").json()["findings"]
+    assert {f["doc_fragment"][:4] for f in findings if f["severity"] != "info"} == {
+        "1.1.",
+        "1.2.",
+        "1.3.",
+        "2.1.",
+    }
+
+    c.post(f"/api/docs-check/jobs/{job['id']}/revise")
+    result = c.get(f"/api/docs-check/jobs/{job['id']}/revision").json()["result"]
+    revised = {it["original"][:4]: it["revised"] for it in result["items"]}
+    assert set(revised) == {"1.1.", "1.2.", "2.1."}
+    assert "(в ред. от 04.08.2023)" in revised["1.1."]
+    assert "от 27.07.2006 № 152-ФЗ" in revised["1.2."]
+    assert "в течение 30 дней" in revised["2.1."]
+    assert result["paragraphs_total"] == 4 and result["dropped"] == 1  # 1.3: замены нет
+
+
+def test_revise_prompt_edited_by_admin(
+    check_client: TestClient, make_user: MakeUser, systems: list[str]
+) -> None:
+    """Системный промпт актуализации правит администратор организации; формат ответа —
+    в коде, поэтому правки по-прежнему принимаются только со ссылкой на замечание."""
+    c = check_client
+    org = 6000
+    admin = make_user(roles=["sys_admin", "npa_admin", "user"], org_id=org)
+    url = "/api/admin/revise-prompt"
+    login(c, (author := make_user(org_id=org)).login)
+    assert c.get(url).status_code == 403 and c.put(url, json={"system": "x"}).status_code == 403
+
+    login(c, admin.login)
+    default = c.get(url).json()
+    assert not default["custom"] and default["version"] == "docs-revise-v1"
+    assert c.put(url, json={"system": "   "}).status_code == 400
+    custom = c.put(url, json={"system": "Исправляй строго по замечаниям. {скобки}"}).json()
+    assert custom["custom"] and custom["version"].startswith("docs-revise-v1+org-")
+    audit = c.get("/api/admin/audit", params={"action": "docs_revise.prompt_updated"}).json()
+    assert (audit[0]["object_type"], audit[0]["object_id"]) == ("revise_prompt", "docs_revise")
+    upload_npa(c, ["59-fz-2006.docx", "59-fz-2024.docx"])
+
+    def revise(user_login: str) -> dict:  # type: ignore[type-arg]
+        login(c, user_login)
+        r = c.post(
+            "/api/files",
+            files={"file": ("порядок.docx", (NPA / "checked-document.docx").read_bytes())},
+        )
+        job = c.post("/api/docs-check/jobs", json={"file_ids": [r.json()["id"]]}).json()[0]
+        c.post(f"/api/docs-check/jobs/{job['id']}/revise")
+        return c.get(f"/api/docs-check/jobs/{job['id']}/revision").json()["result"]  # type: ignore[no-any-return]
+
+    result = revise(author.login)
+    assert systems and set(systems) == {"Исправляй строго по замечаниям. {скобки}"}
+    assert result["prompt_version"] == custom["version"] and result["items"]
+
+    # Промпт выбран при нажатии: правка, сделанная пока задача в очереди, на неё не влияет.
+    check_id = c.get("/api/docs-check/jobs").json()[0]["id"]
+    enqueue = c.app.dependency_overrides[get_enqueue]  # type: ignore[attr-defined]
+    queued: list[int] = []
+    c.app.dependency_overrides[get_enqueue] = lambda: lambda q, a, i: queued.append(i)  # type: ignore[attr-defined]
+    assert c.post(f"/api/docs-check/jobs/{check_id}/revise").status_code == 201
+    c.app.dependency_overrides[get_enqueue] = enqueue  # type: ignore[attr-defined]
+    login(c, admin.login)
+    c.put(url, json={"system": "Позднее изменение"})
+    systems.clear()
+    enqueue()("docs_check", "process_docs_revise", queued[0])
+    assert set(systems) == {"Исправляй строго по замечаниям. {скобки}"}
+
+    # Другая организация работает со стандартным промптом.
+    systems.clear()
+    login(c, (other := make_user(roles=["npa_admin", "user"], org_id=org + 1)).login)
+    upload_npa(c, ["59-fz-2006.docx", "59-fz-2024.docx"])
+    revise(other.login)
+    assert set(systems) == {default["default"]}
+
+    # Стандартный текст и явный сброс возвращают файловую версию.
+    login(c, admin.login)
+    assert not c.put(url, json={"system": default["default"]}).json()["custom"]
+    c.put(url, json={"system": "Другое"})
+    assert c.delete(url).json()["version"] == "docs-revise-v1"
