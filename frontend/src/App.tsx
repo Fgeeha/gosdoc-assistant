@@ -9,6 +9,7 @@ import {
   MailOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  ProjectOutlined,
   SolutionOutlined,
   TableOutlined,
   TeamOutlined,
@@ -32,6 +33,9 @@ import LettersPage from "./pages/letters/LettersPage";
 import NewLetterPage from "./pages/letters/NewLetterPage";
 import SandboxPage from "./pages/letters/SandboxPage";
 import OrganizationPage from "./pages/OrganizationPage";
+import RckDocumentPage from "./pages/rck/DocumentPage";
+import RckProjectPage from "./pages/rck/ProjectPage";
+import RckProjectsPage from "./pages/rck/ProjectsPage";
 import TablesPage from "./pages/tables/TablesPage";
 import UsersPage from "./pages/UsersPage";
 import { ThemeToggle } from "./theme";
@@ -57,6 +61,7 @@ const WORK: Section[] = [
   { key: "/tables", title: "Таблицы", icon: <TableOutlined /> },
   { key: "/npa", title: "Нормативная база", icon: <BookOutlined /> },
 ];
+const RCK: Section = { key: "/rck", title: "Проекты РЦК", icon: <ProjectOutlined /> };
 const ADMIN: Section[] = [
   { key: "/admin/users", title: "Пользователи", icon: <TeamOutlined /> },
   { key: "/admin/organization", title: "Организация", icon: <BankOutlined /> },
@@ -99,7 +104,9 @@ export default function App() {
   if (me === null) return <LoginPage onLogin={setMe} />;
   if (me.must_change_password) return <ChangePasswordPage forced onDone={() => setMe(null)} />;
 
-  const sections = isAdmin ? [...WORK, ...ADMIN] : WORK;
+  const isRck = me.roles.includes("rck_pm") || me.roles.includes("manager");
+  const work = isRck ? [...WORK, RCK] : WORK;
+  const sections = isAdmin ? [...work, ...ADMIN] : work;
   // Вложенные адреса (/letters/12, /check/7) подсвечивают свой раздел.
   const current = sections.find((s) => s.key !== "/" && (pathname === s.key || pathname.startsWith(`${s.key}/`))) ?? (pathname === "/" ? WORK[0] : undefined);
 
@@ -140,7 +147,7 @@ export default function App() {
           selectedKeys={current ? [current.key] : []}
           style={{ borderInlineEnd: "none", padding: collapsed ? 0 : "0 8px" }}
           items={[
-            ...toItems(WORK),
+            ...toItems(work),
             // В свёрнутом меню подпись группы не помещается — вместо неё разделитель.
             ...(isAdmin && collapsed ? [{ type: "divider" as const }, ...toItems(ADMIN)] : []),
             ...(isAdmin && !collapsed ? [{ type: "group" as const, label: "Администрирование", children: toItems(ADMIN) }] : []),
@@ -204,6 +211,9 @@ export default function App() {
             <Route path="/letters/new" element={<NewLetterPage />} />
             <Route path="/letters/:id" element={<LetterEditor me={me} />} />
             <Route path="/letters-sandbox" element={<SandboxPage />} />
+            {isRck && <Route path="/rck" element={<RckProjectsPage me={me} />} />}
+            {isRck && <Route path="/rck/:id" element={<RckProjectPage />} />}
+            {isRck && <Route path="/rck/documents/:id" element={<RckDocumentPage />} />}
             <Route path="/password" element={<ChangePasswordPage onDone={() => setMe(null)} />} />
             {isAdmin && <Route path="/admin/users" element={<UsersPage me={me} />} />}
             {isAdmin && <Route path="/admin/audit" element={<AuditPage />} />}
