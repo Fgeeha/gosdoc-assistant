@@ -106,7 +106,8 @@ class DocumentDetail(BaseModel):
     number: str
     date: dt.date | None
     fields: dict[str, Any]  # введённые в документе
-    values: dict[str, Any]  # с подстановкой из карточки проекта
+    values: dict[str, Any]  # с подстановкой из ранних документов и карточки проекта
+    inherited: dict[str, str]  # поле карточки → ранний документ, из которого взято значение
     status: str
     can_edit: bool
     can_approve: bool

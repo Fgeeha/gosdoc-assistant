@@ -76,6 +76,8 @@ export interface RckDocument {
   date: string | null;
   fields: Record<string, string | string[]>;
   values: Record<string, string | string[]>;
+  /** Поле карточки → более ранний документ, из которого взято значение. */
+  inherited: Record<string, string>;
   status: "draft" | "approved";
   can_edit: boolean;
   can_approve: boolean;

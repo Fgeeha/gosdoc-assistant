@@ -31,6 +31,7 @@ from gosdoc.rck.checks import (
     digest,
     evidence,
     human,
+    is_empty,
     plain,
     resolve_fields,
 )
@@ -204,6 +205,27 @@ def check_items(llm: LLMClient, form: Form, lines: list[Line], limit: int) -> li
 # --- Задачи -----------------------------------------------------------------------
 
 
+def with_earlier(
+    db: Session, project: RckProject, doc: RckDocument
+) -> tuple[RckProject, dict[str, str]]:
+    """Карточка, дополненная введённым в более ранних документах, и откуда взято: ключ → документ.
+
+    Переходят только одноимённые поля: состав одного совещания — не рабочая группа проекта.
+    """
+    found: dict[str, Any] = {}
+    origin: dict[str, str] = {}
+    earlier = select(RckDocument).where(
+        RckDocument.project_id == project.id, RckDocument.id < doc.id
+    )
+    for other in db.scalars(earlier.order_by(RckDocument.id)):
+        form = forms()[other.type]
+        for f in form.fields:
+            if f.key == f.source_key and not is_empty(value := other.fields.get(f.key)):
+                found[f.key], origin[f.key] = value, form.name
+    card = {k: found.pop(k, getattr(project, k)) for k in ("enterprise", "flow")}
+    return RckProject(name=project.name, data={**project.data, **found}, **card), origin
+
+
 def manual_blocks(form: Form, last: RckDocumentVersion | None, body: dict[str, Any]) -> list[str]:
     """Разделы, написанные человеком: модель их не переписывает. Очищенный раздел снова за ней."""
     old = last.body if last else {b.key: list(b.skeleton) for b in form.blocks}
@@ -277,6 +299,7 @@ def _load(db: Session, job_id: int) -> _Input:
     if doc.status == "approved":
         raise RckError("Документ уже утверждён")
     version = last_version(db, doc.id)
+    project, _ = with_earlier(db, project, doc)
     return _Input(job.organization_id, job.created_by, doc, project, forms()[doc.type], version)
 
 

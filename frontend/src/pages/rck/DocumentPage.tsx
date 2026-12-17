@@ -79,7 +79,7 @@ export default function DocumentPage() {
   const hasText = doc.versions.length > 0;
   const last = doc.versions[doc.versions.length - 1];
 
-  // Поле, оставленное пустым, берётся из карточки проекта — в документ его не записываем.
+  // Поле, оставленное пустым, берётся из раннего документа или карточки проекта — в документ его не записываем.
   const save = async (): Promise<RckDocument> => {
     const v = form.getFieldsValue();
     const fields: Record<string, string | string[]> = {};
@@ -136,6 +136,7 @@ export default function DocumentPage() {
     message.info(`В форму подставлен текст версии ${v.version} — сохраните, чтобы вернуть его`);
   };
 
+  const takenFrom = (key: string) => (doc.inherited[key] ? `Взято из документа «${doc.inherited[key]}»` : "Взято из карточки проекта");
   const fromProject = (key: string) => {
     const v = doc.values[key];
     if (Array.isArray(v)) return v.join("\n");
@@ -222,7 +223,7 @@ export default function DocumentPage() {
                   // required у Form.Item только рисует звёздочку: черновик можно сохранить и неполным.
                   required={f.required}
                   label={f.type === "list" ? `${f.label} — по одному в строке` : f.label}
-                  extra={f.source_key && !doc.fields[f.key] && doc.values[f.key] ? "Взято из карточки проекта" : undefined}
+                  extra={doc.status === "draft" && f.source_key && !doc.fields[f.key] && doc.values[f.key] ? takenFrom(f.source_key) : undefined}
                 >
                   {f.type === "date" ? (
                     <DatePicker format="DD.MM.YYYY" placeholder={fromProject(f.key) || "Выберите дату"} />

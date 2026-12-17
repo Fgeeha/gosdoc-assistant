@@ -305,6 +305,47 @@ def test_draft_keeps_manual_blocks(
     }
 
 
+def test_empty_fields_come_from_earlier_document(
+    rck: TestClient, make_user: MakeUser, prompts: list[str]
+) -> None:
+    c = rck
+    login(c, make_user(roles=["rck_pm"], org_id=next(ORGS)).login)
+    act = new_document(c)
+
+    def create(doc_type: str) -> str:
+        r = c.post(f"/api/rck/projects/{act['project_id']}/documents", json={"type": doc_type})
+        return f"/api/rck/documents/{r.json()['id']}"
+
+    def fill(url: str, **fields: object) -> dict:  # type: ignore[type-arg]
+        r = c.put(url, json={"number": "", "date": None, "fields": fields, "body": None})
+        assert r.status_code == 200, r.text
+        return r.json()  # type: ignore[no-any-return]
+
+    meeting, order = create("protocol_meeting"), create("order_responsible")
+    assert c.get(order).json()["values"]["enterprise"] == "ООО «Завод»"  # пока только карточка
+    assert c.get(order).json()["inherited"] == {}
+
+    first = f"/api/rck/documents/{act['id']}"
+    fill(first, enterprise="АО «Новое»", head_name="С.С. Сидоров")
+    fill(meeting, participants=["Гость"], chair_name="Г.Г. Гость")
+    doc = c.get(order).json()
+    assert doc["values"]["enterprise"] == "АО «Новое»"
+    assert doc["values"]["head_name"] == "С.С. Сидоров"
+    assert doc["values"]["head_position"] == "Директор"  # в акте не вводили — из карточки
+    assert doc["inherited"]["enterprise"] == "Акт начала мероприятий"
+    c.post(f"{order}/draft")
+    assert "АО «Новое»" in prompts[-1] and "ООО «Завод»" not in prompts[-1]
+    assert "АО «Новое»" in docx_text(c.get(f"{order}/docx").content)
+
+    # Участники и председатель одного совещания в другие документы не переходят.
+    walk = c.get(create("protocol_walk")).json()
+    assert walk["values"]["participants"] == PROJECT["data"]["team"]  # type: ignore[index]
+    # Введённое в самом документе важнее, а на более ранние документы оно не влияет.
+    assert fill(order, enterprise="ПАО «Третье»")["values"]["enterprise"] == "ПАО «Третье»"
+    assert c.get(first).json()["values"]["enterprise"] == "АО «Новое»"
+    assert c.get(meeting).json()["values"]["enterprise"] == "АО «Новое»"
+
+
 def test_edit_during_generation_wins(
     rck: TestClient, make_user: MakeUser, sessions: sessionmaker[Session]
 ) -> None:

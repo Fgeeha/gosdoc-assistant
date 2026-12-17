@@ -103,12 +103,12 @@ def _names(db: Session, organization_id: int, ids: set[int | None]) -> dict[int,
 
 
 def _content_project(
-    project: RckProject, doc: RckDocument, version: RckDocumentVersion | None
+    db: Session, project: RckProject, doc: RckDocument, version: RckDocumentVersion | None
 ) -> RckProject:
-    """Карточка для содержания документа: у утверждённого — снимок на момент утверждения."""
+    """Сведения для содержания документа: у утверждённого — снимок на момент утверждения."""
     if doc.status == "approved" and version and "project" in version.meta:
         return RckProject(**version.meta["project"])
-    return project
+    return service.with_earlier(db, project, doc)[0]
 
 
 def _checks(project: RckProject, doc: RckDocument, version: RckDocumentVersion) -> dict[str, Any]:
@@ -166,7 +166,7 @@ def _project_detail(db: Session, user: User, project: RckProject) -> ProjectDeta
     for doc in docs:
         form = forms()[doc.type]
         version = service.last_version(db, doc.id)
-        r = _review(_content_project(project, doc, version), doc, version)
+        r = _review(_content_project(db, project, doc, version), doc, version)
         rows.append(
             DocumentRow(
                 id=doc.id,
@@ -195,7 +195,7 @@ def _detail(db: Session, user: User, doc: RckDocument, project: RckProject) -> D
     )
     last = versions[-1] if versions else None
     authors = _names(db, user.organization_id, {v.author_id for v in versions})
-    content = _content_project(project, doc, last)
+    content = _content_project(db, project, doc, last)
     r = _review(content, doc, last)
     checks = _checks(content, doc, last) if last else {}
     job = db.scalar(
@@ -220,6 +220,7 @@ def _detail(db: Session, user: User, doc: RckDocument, project: RckProject) -> D
         date=doc.date,
         fields=doc.fields,
         values=resolve_fields(form, content, doc.fields),
+        inherited=service.with_earlier(db, project, doc)[1] if doc.status == "draft" else {},
         status=doc.status,
         can_edit=_can_edit(user, project) and doc.status == "draft",
         can_approve="manager" in user.roles and doc.status == "draft",
@@ -497,7 +498,7 @@ def document_docx(
     doc, project = _document(db, user, document_id)
     version = _written_version(db, doc)
     form = forms()[doc.type]
-    project = _content_project(project, doc, version)
+    project = _content_project(db, project, doc, version)
     if doc.status == "approved":
         file_id = version.meta.get("template_file_id")
     else:
@@ -528,7 +529,7 @@ def document_conclusion(
     version = _written_version(db, doc)
     form = forms()[doc.type]
     org = db.get_one(Organization, user.organization_id)
-    project = _content_project(project, doc, version)
+    project = _content_project(db, project, doc, version)
     data = render.render_conclusion(
         form,
         project,
@@ -559,14 +560,15 @@ def approve(
     _lock_draft(db, doc)
     version = _written_version(db, doc)
     form = forms()[doc.type]
-    if digest(form, project, doc, version.body) != body.digest:
+    content = _content_project(db, project, doc, version)
+    if digest(form, content, doc, version.body) != body.digest:
         raise HTTPException(409, "Документ изменён после просмотра — откройте его заново")
-    r = _review(project, doc, version)
+    r = _review(content, doc, version)
     if r.blocking:
         found = [*r.missing, *dict.fromkeys(r.placeholders)]
         raise HTTPException(400, f"Перед утверждением устраните пробелы: {'; '.join(found)}")
-    # Карточка и бланк фиксируются: их правка не должна менять утверждённый документ.
-    snapshot = {k: getattr(project, k) for k in ("name", "enterprise", "flow", "data")}
+    # Сведения и бланк фиксируются: их правка не должна менять утверждённый документ.
+    snapshot = {k: getattr(content, k) for k in ("name", "enterprise", "flow", "data")}
     template_id = _templates(db, user.organization_id).get(doc.type)
     version.meta = {**version.meta, "project": snapshot, "template_file_id": template_id}
     doc.status, doc.is_draft = "approved", False
