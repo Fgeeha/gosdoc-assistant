@@ -1,0 +1,30 @@
+name: Протокол обхода пилотного потока руководителем предприятия
+order: 19  # пункт перечня документов в ТЗ
+stage: Внедрение
+source: null
+heading: ПРОТОКОЛ
+title: по итогам обхода пилотного потока руководителем предприятия
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: participants, label: Участники обхода, type: list, required: true, from: team}
+  - {key: observations, label: "Выявленные проблемы (участок, проблема)", type: list, required: true}
+  - {key: assignments, label: "Поручения (что сделать, ответственный, срок)", type: list, required: true}
+  - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name}
+layout: [enterprise, flow, participants, summary, observations, conclusions, assignments]
+blocks:
+  - key: summary
+    label: Ход обхода
+    prompt: один-два абзаца — что осмотрено и с какой целью, по входным данным
+    skeleton: ["Руководителем предприятия проведён обход пилотного потока. [уточнить: осмотренные участки]"]
+  - key: conclusions
+    label: Выводы
+    prompt: выводы по выявленным проблемам, по одному в абзаце; поручения не повторять, они выводятся отдельно
+    numbered: true
+    skeleton: ["[уточнить: выводы по итогам обхода]"]
+signers:
+  - {position: head_position, name: head_name}
+checklist:
+  - {id: observations, text: "Для выявленных проблем указан участок потока"}
+  - {id: assignments, text: "У каждого поручения указаны ответственный и срок"}

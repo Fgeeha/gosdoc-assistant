@@ -1,0 +1,37 @@
+name: Протокол выбора потока
+order: 3  # пункт перечня документов в ТЗ
+stage: Диагностика
+source: null
+heading: ПРОТОКОЛ
+title: выбора пилотного потока
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise}
+  - {key: participants, label: Присутствовали, type: list, required: true, from: team}
+  - {key: candidates, label: "Рассмотренные потоки (поток, показатели, оценка)", type: list, required: true}
+  - {key: flow, label: Выбранный пилотный поток, required: true, from: flow}
+  - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name}
+layout: [enterprise, participants, candidates, discussion, flow, rationale, decision]
+blocks:
+  - key: discussion
+    label: Ход рассмотрения
+    prompt: краткое сравнение рассмотренных потоков только по данным из входных сведений
+    skeleton: ["Рассмотрены потоки предприятия и их показатели. [уточнить: ход рассмотрения]"]
+  - key: rationale
+    label: Обоснование выбора
+    prompt: почему выбран указанный поток — только по приведённым показателям
+    skeleton: ["[уточнить: обоснование выбора потока]"]
+  - key: decision
+    label: Решение
+    prompt: решения совещания, по одному в абзаце, с ответственным и сроком из входных данных
+    numbered: true
+    skeleton: ["Утвердить выбранный пилотный поток."]
+signers:
+  - {position: head_position, name: head_name}
+  - {position: pm_position, name: pm_name}
+checklist:
+  - {id: compared, text: "Рассмотрено больше одного потока и приведены их показатели"}
+  - {id: rationale, text: "Выбор потока обоснован приведёнными показателями"}
+  - {id: decision, text: "Зафиксировано решение о выборе потока"}

@@ -25,7 +25,7 @@ from gosdoc.core.config import Settings, get_settings
 from gosdoc.core.db import User
 
 log = logging.getLogger(__name__)
-ROLES = ("user", "manager", "npa_admin", "sys_admin")
+ROLES = ("user", "manager", "rck_pm", "npa_admin", "sys_admin")
 _hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash("dummy-password-for-timing")
 # Каждая проверка argon2 берёт 64 МиБ: без ограничения два десятка анонимных

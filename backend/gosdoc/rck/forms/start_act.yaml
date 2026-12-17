@@ -1,0 +1,32 @@
+name: Акт начала мероприятий
+order: 1  # пункт перечня документов в ТЗ
+stage: Старт
+source: null  # форма не сверена с МР: указать пункт после сверки
+heading: АКТ
+title: о начале мероприятий по повышению производительности труда
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: started_on, label: Дата начала мероприятий, type: date, required: true, from: started_on}
+  - {key: team, label: Рабочая группа, type: list, required: true, from: team}
+  - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name}
+layout: [enterprise, flow, started_on, basis, works, team]
+blocks:
+  - key: basis
+    label: Основание
+    prompt: один абзац — стороны и основание начала мероприятий; реквизиты соглашения только из входных данных
+    skeleton: ["Настоящий акт составлен о том, что на предприятии начаты мероприятия по повышению производительности труда на основании [уточнить: основание]."]
+  - key: works
+    label: Планируемые мероприятия
+    prompt: перечень мероприятий начального этапа, названных во входных данных, по одному в абзаце
+    numbered: true
+    skeleton: ["[уточнить: перечень мероприятий]"]
+signers:
+  - {position: head_position, name: head_name}
+  - {position: pm_position, name: pm_name}
+checklist:
+  - {id: basis, text: "В акте указано основание начала мероприятий"}
+  - {id: works, text: "Перечислены конкретные планируемые мероприятия"}
