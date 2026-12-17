@@ -5,13 +5,13 @@ source: null
 heading: ПРОТОКОЛ
 title: совещания рабочей группы
 fields:
-  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise}
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
   - {key: flow, label: Пилотный поток, required: true, from: flow}
-  - {key: participants, label: Присутствовали, type: list, required: true, from: team}
+  - {key: participants, label: Присутствовали, type: list, required: true, from: team, format: people}
   - {key: agenda, label: Повестка, type: list, required: true}
   - {key: assignments, label: "Поручения (что сделать, ответственный, срок)", type: list, required: true}
   - {key: chair_position, label: Должность председателя, required: true, from: pm_position}
-  - {key: chair_name, label: Председатель (И.О. Фамилия), required: true, from: pm_name}
+  - {key: chair_name, label: Председатель (И.О. Фамилия), required: true, from: pm_name, format: person}
 layout: [enterprise, flow, participants, agenda, discussion, decision, assignments]
 blocks:
   - key: discussion

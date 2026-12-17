@@ -5,13 +5,13 @@ source: null
 heading: ПРОТОКОЛ
 title: по итогам обхода пилотного потока руководителем предприятия
 fields:
-  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise}
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
   - {key: flow, label: Пилотный поток, required: true, from: flow}
-  - {key: participants, label: Участники обхода, type: list, required: true, from: team}
+  - {key: participants, label: Участники обхода, type: list, required: true, from: team, format: people}
   - {key: observations, label: "Выявленные проблемы (участок, проблема)", type: list, required: true}
   - {key: assignments, label: "Поручения (что сделать, ответственный, срок)", type: list, required: true}
   - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
-  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name, format: person}
 layout: [enterprise, flow, participants, summary, observations, conclusions, assignments]
 blocks:
   - key: summary

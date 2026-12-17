@@ -5,11 +5,11 @@ source: null
 heading: ПРИКАЗ
 title: О назначении ответственных лиц за реализацию Программы на предприятии
 fields:
-  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise}
-  - {key: responsible, label: "Ответственные лица (ФИО, должность, за что отвечает)", type: list, required: true}
-  - {key: control, label: "Контроль исполнения (ФИО, должность)", required: true}
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: responsible, label: "Ответственные лица (ФИО, должность, за что отвечает)", type: list, required: true, format: people}
+  - {key: control, label: "Контроль исполнения (ФИО, должность)", required: true, format: people}
   - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
-  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name, format: person}
 layout: [enterprise, preamble, responsible, orders, control]
 blocks:
   - key: preamble

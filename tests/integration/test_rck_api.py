@@ -346,6 +346,29 @@ def test_empty_fields_come_from_earlier_document(
     assert c.get(meeting).json()["values"]["enterprise"] == "АО «Новое»"
 
 
+def test_entered_text_is_tidied_on_save(rck: TestClient, make_user: MakeUser) -> None:
+    c = rck
+    login(c, make_user(roles=["rck_pm"], org_id=next(ORGS)).login)
+    data = {"head_name": "иванов и.и.", "team": ["петров п.п., мастер"], "pm_position": "ведущий"}
+    card = {"name": "проект", "enterprise": "ооо «завод»", "flow": "сборка", "data": data}
+    project = c.post("/api/rck/projects", json=card).json()
+    assert (project["name"], project["enterprise"]) == ("Проект", "ООО «Завод»")
+    assert project["data"]["head_name"] == "Иванов И.И."
+    assert project["data"]["team"] == ["Петров П.П., мастер"]
+
+    r = c.post(f"/api/rck/projects/{project['id']}/documents", json={"type": "order_responsible"})
+    url = f"/api/rck/documents/{r.json()['id']}"
+    c.put(url, json={"fields": {}, "body": {"orders": ["обучить смену."]}})
+    fields = {"head_name": "петров", "control": "сидоров, мастер", "notes": "как есть"}
+    doc = c.put(url, json={"fields": fields, "body": {"orders": ["обучить смену."]}}).json()
+    assert doc["fields"] == {
+        "head_name": "Петров",
+        "control": "Сидоров, мастер",
+        "notes": "как есть",
+    }
+    assert doc["body"]["orders"] == ["Обучить смену."] and len(doc["versions"]) == 1
+
+
 def test_edit_during_generation_wins(
     rck: TestClient, make_user: MakeUser, sessions: sessionmaker[Session]
 ) -> None:

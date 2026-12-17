@@ -11,6 +11,15 @@ interface Props {
   onSaved: (p: ProjectDetail) => void;
 }
 
+const toValues = (p: ProjectDetail) => ({
+  ...p.data,
+  name: p.name,
+  enterprise: p.enterprise,
+  flow: p.flow,
+  started_on: p.data.started_on ? dayjs(p.data.started_on) : null,
+  team: (p.data.team ?? []).join("\n"),
+});
+
 export default function ProjectForm({ project, onSaved }: Props) {
   const { message } = App.useApp();
   const [form] = Form.useForm();
@@ -34,6 +43,7 @@ export default function ProjectForm({ project, onSaved }: Props) {
         },
       });
       message.success("Карточка проекта сохранена");
+      form.setFieldsValue(toValues(saved)); // сервер поправил заглавные буквы
       setDirty(false);
       onSaved(saved);
     } catch (e) {
@@ -43,17 +53,8 @@ export default function ProjectForm({ project, onSaved }: Props) {
     }
   };
 
-  const initial = project && {
-    ...project.data,
-    name: project.name,
-    enterprise: project.enterprise,
-    flow: project.flow,
-    started_on: project.data.started_on ? dayjs(project.data.started_on) : null,
-    team: (project.data.team ?? []).join("\n"),
-  };
-
   return (
-    <Form form={form} layout="vertical" disabled={locked} initialValues={initial} onValuesChange={() => setDirty(true)} onFinish={save}>
+    <Form form={form} layout="vertical" disabled={locked} initialValues={project && toValues(project)} onValuesChange={() => setDirty(true)} onFinish={save}>
       <Form.Item name="name" label="Наименование проекта" rules={[{ required: true, whitespace: true, message: "Укажите наименование" }]}>
         <Input placeholder="Оптимизация процесса сборки" />
       </Form.Item>

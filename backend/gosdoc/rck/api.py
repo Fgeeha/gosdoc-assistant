@@ -40,6 +40,7 @@ from gosdoc.rck.schemas import (
     TemplateOut,
     VersionOut,
 )
+from gosdoc.rck.tidy import tidy
 
 log = logging.getLogger(__name__)
 # Больше лимита времени задачи в workers/actors.py: дольше живёт только потерянная.
@@ -384,8 +385,13 @@ def update_document(
     doc, project = _editable(db, user, document_id)
     _check_input(forms()[doc.type], body)
     last = service.last_version(db, doc.id)
-    if (doc.number, doc.date, doc.fields) != (body.number, body.date, body.fields):
-        doc.number, doc.date, doc.fields = body.number, body.date, dict(body.fields)
+    kinds = {f.key: f.format for f in forms()[doc.type].fields if f.type != "date"}
+    fields = {k: tidy(v, kinds[k]) if k in kinds else v for k, v in body.fields.items()}
+    if (doc.number, doc.date, doc.fields) != (body.number, body.date, fields):
+        doc.number, doc.date, doc.fields = body.number, body.date, fields
+    if body.body is not None:  # текст модели, который человек не менял, остаётся как есть
+        old = last.body if last else {}
+        body.body = {k: v if v == old.get(k) else tidy(v) for k, v in body.body.items()}
     if body.body is not None and (last is None or last.body != body.body):
         # Источники относятся к подготовке текста и переходят в исправленную версию.
         meta: dict[str, Any] = {"manual": service.manual_blocks(forms()[doc.type], last, body.body)}

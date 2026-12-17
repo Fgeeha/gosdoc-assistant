@@ -5,6 +5,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
+from gosdoc.rck import tidy
 from gosdoc.rck.checks import plain
 from gosdoc.rck.registry import forms
 
@@ -14,25 +15,31 @@ Lines = Annotated[
     list[Annotated[str, Field(max_length=5000), AfterValidator(plain)]], Field(max_length=100)
 ]
 
+# Введённое в карточке приводится в порядок при сохранении, как и поля документа.
+Phrase = Annotated[Short, AfterValidator(tidy.sentence)]
+Person = Annotated[Short, AfterValidator(tidy.person)]
+
 
 class ProjectData(BaseModel):
     """Карточка проекта: отсюда заполняются одинаковые поля всех документов."""
 
     inn: Short = ""
     started_on: dt.date | None = None
-    head_position: Short = ""
-    head_name: Short = ""
-    pm_position: Short = ""
-    pm_name: Short = ""
-    team: Lines = Field(default_factory=list)  # «ФИО, должность»
-    goals: Long = ""
-    baseline: Long = ""  # исходные показатели
+    head_position: Phrase = ""
+    head_name: Person = ""
+    pm_position: Phrase = ""
+    pm_name: Person = ""
+    team: Annotated[Lines, AfterValidator(lambda v: tidy.tidy(v, "people"))] = Field(
+        default_factory=list
+    )  # «ФИО, должность»
+    goals: Annotated[Long, AfterValidator(tidy.sentence)] = ""
+    baseline: Annotated[Long, AfterValidator(tidy.sentence)] = ""  # исходные показатели
 
 
 class ProjectIn(BaseModel):
-    name: Short = Field(min_length=1)
-    enterprise: Short = Field(min_length=1)
-    flow: Short = ""
+    name: Phrase = Field(min_length=1)
+    enterprise: Annotated[Short, AfterValidator(tidy.enterprise)] = Field(min_length=1)
+    flow: Phrase = ""
     data: ProjectData = Field(default_factory=ProjectData)
 
 

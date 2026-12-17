@@ -14,6 +14,7 @@ from gosdoc.rck.models import RckDocument, RckProject
 from gosdoc.rck.registry import Form, forms
 from gosdoc.rck.render import gaps, recommendations, render_document
 from gosdoc.rck.service import Material, check_items, confirmed_sources, draft
+from gosdoc.rck.tidy import tidy
 from pydantic import ValidationError
 
 KNOWN = "Иванов Иван Иванович, директор; начало 17.12.2026; выработка 1 200 шт., брак 12,5 %"
@@ -172,3 +173,37 @@ def test_document_docx_contains_fields_blocks_and_signers() -> None:
     assert "1. Картирование потока." in text
     cells = [c.text for t in docx.tables for row in t.rows for c in row.cells]
     assert cells == ["Директор", "И.И. Иванов", "Руководитель проекта", "П.П. Петров"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "raw", "expected"),
+    [
+        ("person", "петров", "Петров"),
+        ("person", "иванов и.и", "Иванов И.И."),
+        ("person", "и. и. иванов-петров", "И.И. Иванов-Петров"),
+        ("person", "ИВАНОВ ПЕТР", "Иванов Петр"),
+        ("person", "мамедов али гасан оглы", "Мамедов Али Гасан оглы"),
+        ("person", "И.И. МакДональд", "И.И. МакДональд"),
+        ("people", "иванов, начальник", "Иванов, начальник"),
+        ("people", "иванов иван иванович, директор", "Иванов Иван Иванович, директор"),
+        ("people", "иванов иван иванович директор", "Иванов Иван Иванович директор"),
+        ("people", "петров п.п. начальник цеха", "Петров П.П. начальник цеха"),
+        ("people", "петрович за остальное", "Петрович за остальное"),
+        ("people", "начальник цеха, петров п.п.", "Начальник цеха, Петров П.П."),
+        ("people", "ОТК, проверка", "ОТК, проверка"),
+        ("people", "группа 1, user 1", "Группа 1, user 1"),
+        ("enterprise", "ооо «завод прогресс»", "ООО «Завод прогресс»"),
+        ("enterprise", 'ао "сокол"', 'АО "Сокол"'),
+        ("enterprise", "ип иванов и.и.", "ИП Иванов И.И."),
+        ("text", "начальник отдела", "Начальник отдела"),
+        ("text", "обучить смену, петрову а.в., 20.12", "Обучить смену, Петрову А.В., 20.12"),
+        ("text", "замена станков и т.д.", "Замена станков и т.д."),
+        ("text", "замеры станков т.п. 5", "Замеры станков т.п. 5"),
+        ("text", "кВт на смену", "кВт на смену"),
+        ("text", "480 минут", "480 минут"),
+        ("text", "", ""),
+    ],
+)
+def test_entered_text_is_tidied(kind: str, raw: str, expected: str) -> None:
+    assert tidy(raw, kind) == expected
+    assert tidy(expected, kind) == expected  # повторное сохранение ничего не меняет

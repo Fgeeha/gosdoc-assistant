@@ -34,6 +34,7 @@ class FormField(_Frozen):
     key: str
     label: str
     type: Literal["text", "date", "list"] = "text"
+    format: Literal["text", "person", "people", "enterprise"] = "text"  # см. tidy
     required: bool = False
     source_key: str | None = Field(default=None, alias="from")
 
