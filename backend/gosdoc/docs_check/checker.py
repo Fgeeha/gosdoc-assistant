@@ -7,6 +7,7 @@
 import json
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from functools import cache
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from gosdoc.docs_check.models import NpaAct, NpaChunk, NpaEdition
 from gosdoc.docs_check.npa import SearchBackends, act_label, edition_at, find_act
-from gosdoc.docs_check.npa_refs import NpaRef, extract_refs
+from gosdoc.docs_check.npa_refs import NORM_KINDS, NpaRef, extract_refs
 from rag.search import rrf
 
 log = logging.getLogger(__name__)
@@ -203,14 +204,16 @@ def retrieve(
     return [int(i) for i in rrf(rankings)[:k]]
 
 
-def _current_chunks(db: Session, ids: list[int], today: date) -> list[tuple[NpaChunk, NpaAct]]:
-    """Только фрагменты редакций, действующих сегодня, и не отменённых актов."""
+def current_chunks(
+    db: Session, ids: list[int], today: date, kinds: Sequence[str] = NORM_KINDS
+) -> list[tuple[NpaChunk, NpaAct]]:
+    """Только фрагменты редакций, действующих сегодня, и не отменённых актов указанных видов."""
     out = []
     for chunk_id in ids:
         chunk = db.get(NpaChunk, chunk_id)
         edition = db.get(NpaEdition, chunk.edition_id) if chunk else None
         act = db.get(NpaAct, edition.act_id) if edition else None
-        if chunk is None or edition is None or act is None:
+        if chunk is None or edition is None or act is None or act.kind not in kinds:
             continue
         if act.repealed_at and act.repealed_at <= today:
             continue
@@ -220,6 +223,20 @@ def _current_chunks(db: Session, ids: list[int], today: date) -> list[tuple[NpaC
             continue
         out.append((chunk, act))
     return out
+
+
+def within_budget(
+    norms: list[tuple[NpaChunk, NpaAct]], budget: int
+) -> list[tuple[NpaChunk, NpaAct]]:
+    """Первые фрагменты, помещающиеся в budget символов; самый первый берётся всегда."""
+    selected: list[tuple[NpaChunk, NpaAct]] = []
+    used = 0
+    for chunk, act in norms:
+        if used + len(chunk.text) > budget and selected:
+            break
+        selected.append((chunk, act))
+        used += len(chunk.text)
+    return selected
 
 
 def check_content(
@@ -237,14 +254,8 @@ def check_content(
         :MAX_CONTENT_PARAGRAPHS
     ]
     for i, paragraph in candidates:
-        norms = _current_chunks(db, retrieve(backends, organization_id, paragraph), today)
-        selected: list[tuple[NpaChunk, NpaAct]] = []
-        used = 0
-        for chunk, act in norms:
-            if used + len(chunk.text) > budget and selected:
-                break
-            selected.append((chunk, act))
-            used += len(chunk.text)
+        norms = current_chunks(db, retrieve(backends, organization_id, paragraph), today)
+        selected = within_budget(norms, budget)
         if not selected:
             continue
         result.paragraphs_checked += 1
