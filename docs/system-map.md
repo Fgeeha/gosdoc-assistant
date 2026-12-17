@@ -116,6 +116,7 @@ PostgreSQL, без векторной базы остаётся только п�
 | Проверка документа | `worker` | распознавание, поиск и много обращений к модели |
 | Индексация акта | `worker` | нарезка, эмбеддинги, запись в два индекса |
 | PDF письма | `worker` | нужен LibreOffice |
+| Текст документа РЦК и проверка по чек-листу | `worker` | долгие обращения к модели |
 | Перенос таблицы | `worker` | файлы могут быть большими, обрабатываются пачкой |
 | Удаление файлов с истёкшим сроком | `worker` | по расписанию |
 
@@ -124,6 +125,8 @@ PostgreSQL, без векторной базы остаётся только п�
 | Очередь | Задача | Кто ставит | Что делает |
 |---|---|---|---|
 | `docs_check` | `process_docs_check` | `POST /api/docs-check/jobs` | проверяет документ, сохраняет отчёт и DOCX с примечаниями |
+| `docs_check` | `process_rck_draft` | `POST /api/rck/documents/{id}/draft` | готовит текст документа РЦК, сохраняет новую версию |
+| `docs_check` | `process_rck_check` | `POST /api/rck/documents/{id}/check` | проверяет версию по чек-листу формы |
 | `npa` | `index_npa_edition` | загрузка акта, переиндексация, Airflow | режет акт на фрагменты и индексирует |
 | `letters` | `process_letter_pdf` | `POST /api/letters/{id}/pdf` | превращает DOCX письма в PDF |
 | `tables` | `process_table_job` | `POST /api/tables/jobs` | переносит данные, пишет результат и отчёт |
@@ -210,6 +213,32 @@ sequenceDiagram
 Данные строк в модель не уходят. Каждая строка источника оказывается либо в
 результате, либо в отчёте с причиной.
 
+### Документ проекта РЦК
+
+```mermaid
+sequenceDiagram
+    actor U as Руководитель проекта
+    participant A as api
+    participant W as worker
+    participant M as Модель
+    U->>A: карточка проекта, вид документа
+    U->>A: подготовить текст
+    A->>W: process_rck_draft
+    W->>W: фрагменты методик и заключений комиссий
+    W->>M: сведения из карточки + фрагменты
+    M-->>W: текст разделов, цитаты
+    W->>W: цитата есть в источнике? нет — отбросить
+    W-->>A: новая версия документа
+    A-->>U: текст, пробелы, неподтверждённые факты
+    U->>A: правки, проверка по чек-листу
+    A->>W: process_rck_check
+    U->>A: скачать DOCX и заключение
+    U->>A: утверждение (роль manager)
+```
+
+Виды документов описаны в `rck/forms/*.yaml`. Реквизиты и сведения подставляет
+код, модель пишет только текст разделов.
+
 ### Пополнение нормативной базы
 
 ```mermaid
@@ -238,8 +267,9 @@ flowchart LR
 | Письма | `pages/letters/LettersPage.tsx` (список), `NewLetterPage.tsx`, `LetterEditor.tsx` | `/api/letters/*`, `/api/letter-blanks` | `letters/` |
 | Тест писем | `pages/letters/SandboxPage.tsx` | `/api/letters/sandbox` | `letters/` — пробная генерация без сохранения |
 | Таблицы | `pages/tables/TablesPage.tsx` | `/api/files`, `/api/tables/*` | `tables/` |
+| Проекты РЦК | `pages/rck/ProjectsPage.tsx` (список), `ProjectPage.tsx` (`/rck/:id`), `DocumentPage.tsx` (`/rck/documents/:id`) | `/api/rck/*` | `rck/` |
 | Пользователи | `pages/UsersPage.tsx` | `/api/admin/users` | `api/admin.py` |
-| Организация | `pages/OrganizationPage.tsx` | `/api/admin/organization`, `/api/admin/holidays`, `/api/letter-blanks` | `api/admin.py`, `letters/` |
+| Организация | `pages/OrganizationPage.tsx` | `/api/admin/organization`, `/api/admin/holidays`, `/api/letter-blanks`, `/api/rck/templates` | `api/admin.py`, `letters/`, `rck/` |
 | Журнал действий | `pages/AuditPage.tsx` | `/api/admin/audit` | `api/admin.py`, `core/audit.py` |
 | Подпись «Модель» и тег версии сервера в меню (только администратор системы) | `App.tsx` | `/api/admin/models` | `api/admin.py` — названия моделей из настроек, версия приложения |
 
@@ -254,6 +284,7 @@ flowchart TB
         DC["docs_check<br/>проверка документов, нормативная база"]
         LT["letters<br/>письма"]
         TB["tables<br/>перенос таблиц"]
+        RCK["rck<br/>проекты РЦК"]
     end
     RAG["rag<br/>нарезка актов, гибридный поиск"]
     subgraph CORE["core — общее ядро"]
@@ -269,9 +300,13 @@ flowchart TB
     DC --> CORE
     LT --> CORE
     TB --> CORE
+    RCK --> CORE
+    RCK -->|поиск, проверка цитат| DC
+    RCK -->|оформление DOCX| LT
 ```
 
-Модули не зависят друг от друга — только от ядра. `rag` используется одним
+Модули не зависят друг от друга — только от ядра. Исключение — `rck`: он
+использует поиск и проверку цитат `docs_check` и оформление DOCX из `letters`. `rag` используется одним
 модулем `docs_check` и сам от ядра не зависит: клиент модели и адреса
 индексов ему передаёт `docs_check/npa.py`.
 
@@ -285,6 +320,7 @@ flowchart TB
 | `core/text.py` | извлечение текста из документов, распознавание сканов |
 | `core/llm.py` | единственный клиент модели: `chat` и `embed` |
 | `core/queue.py` | постановка задачи в очередь после фиксации транзакции |
+| `core/jobs.py` | начало и сбой фоновой задачи в таблице `jobs` |
 | `core/audit.py`, `core/logging.py` | журнал действий, логи в JSON с маскированием персональных данных |
 | `core/health.py` | проверка зависимостей для `/health/ready` и ожидания при старте |
 
@@ -293,7 +329,8 @@ flowchart TB
 | Роль | Что открывает |
 |---|---|
 | `user` | проверки, письма, таблицы, просмотр нормативной базы |
-| `manager` | утверждение писем |
+| `manager` | утверждение писем и документов РЦК, просмотр проектов РЦК своего подразделения |
+| `rck_pm` | свои проекты РЦК и их документы |
 | `npa_admin` | загрузка и правка нормативной базы, переиндексация |
 | `sys_admin` | пользователи, организация, бланки, календарь, журнал действий; также права `npa_admin` |
 
