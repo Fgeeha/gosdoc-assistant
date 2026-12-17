@@ -246,12 +246,14 @@ def test_failed_model_keeps_written_text(
     c = rck
     login(c, make_user(roles=["rck_pm"], org_id=next(ORGS)).login)
     url = f"/api/rck/documents/{new_document(c)['id']}"
-    answers["draft"] = {}
+    written, answers["draft"] = answers["draft"], {}
     c.post(f"{url}/draft")
     doc = c.get(url).json()  # в новом документе остаётся заготовка с пометками
     assert doc["versions"][0]["meta"]["fallback"] and doc["review"]["placeholders"]
-    body = {"basis": ["Свой текст."], "works": ["Работа."]}
-    c.put(url, json={"number": "", "date": None, "fields": {}, "body": body})
+    answers["draft"] = written
+    c.post(f"{url}/draft")
+    body = c.get(url).json()["body"]
+    answers["draft"] = {}
     c.post(f"{url}/draft")
     doc = c.get(url).json()
     assert doc["job"]["status"] == "failed" and "не изменён" in doc["job"]["error"]
@@ -261,8 +263,46 @@ def test_failed_model_keeps_written_text(
     answers["draft"] = {"blocks": {"basis": ["Новое основание."]}}
     c.post(f"{url}/draft")
     doc = c.get(url).json()
-    assert doc["body"] == {"basis": ["Новое основание."], "works": ["Работа."]}
+    assert doc["body"] == {"basis": ["Новое основание."], "works": body["works"]}
     assert doc["versions"][-1]["meta"]["kept"] == ["works"]
+
+
+def test_draft_keeps_manual_blocks(
+    rck: TestClient, make_user: MakeUser, prompts: list[str]
+) -> None:
+    c = rck
+    login(c, make_user(roles=["rck_pm"], org_id=next(ORGS)).login)
+    doc = new_document(c)
+    url = f"/api/rck/documents/{doc['id']}"
+
+    def save(**blocks: list[str]) -> None:
+        body = {**c.get(url).json()["body"], **blocks}
+        r = c.put(url, json={"number": "", "date": None, "fields": {}, "body": body})
+        assert r.status_code == 200, r.text
+
+    def redraft() -> dict:  # type: ignore[type-arg]
+        assert c.post(f"{url}/draft").status_code == 202
+        return c.get(url).json()  # type: ignore[no-any-return]
+
+    # Раздел, вписанный ещё до первой подготовки, и повторные подготовки подряд.
+    save(works=["Свои мероприятия."])
+    for _ in range(2):
+        doc = redraft()
+        assert doc["job"]["status"] == "done", doc["job"]
+        assert doc["body"]["works"] == ["Свои мероприятия."]
+        assert "по инициативе предприятия" in doc["body"]["basis"][0]
+        assert doc["versions"][-1]["meta"]["manual"] == ["works"]
+    assert "- works:" not in prompts[-1] and "- basis:" in prompts[-1]
+
+    save(basis=["Своё основание."])
+    doc = redraft()
+    assert doc["job"]["status"] == "failed" and "вручную" in doc["job"]["error"]
+
+    save(works=[])  # очищенный раздел снова пишет модель
+    assert redraft()["body"] == {
+        "basis": ["Своё основание."],
+        "works": ["Картирование потока", "Обучение рабочей группы"],
+    }
 
 
 def test_edit_during_generation_wins(

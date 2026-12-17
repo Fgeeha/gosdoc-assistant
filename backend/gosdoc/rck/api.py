@@ -387,10 +387,10 @@ def update_document(
         doc.number, doc.date, doc.fields = body.number, body.date, dict(body.fields)
     if body.body is not None and (last is None or last.body != body.body):
         # Источники относятся к подготовке текста и переходят в исправленную версию.
-        meta = {}
+        meta: dict[str, Any] = {"manual": service.manual_blocks(forms()[doc.type], last, body.body)}
         if last and last.meta.get("sources"):
             origin = last.meta.get("sources_version", last.version)
-            meta = {"sources": last.meta["sources"], "sources_version": origin}
+            meta |= {"sources": last.meta["sources"], "sources_version": origin}
         service.add_version(db, doc, dict(body.body), meta, author_id=user.id)
     db.flush()
     audit_request(

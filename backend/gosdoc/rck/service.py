@@ -204,6 +204,21 @@ def check_items(llm: LLMClient, form: Form, lines: list[Line], limit: int) -> li
 # --- Задачи -----------------------------------------------------------------------
 
 
+def manual_blocks(form: Form, last: RckDocumentVersion | None, body: dict[str, Any]) -> list[str]:
+    """Разделы, написанные человеком: модель их не переписывает. Очищенный раздел снова за ней."""
+    old = last.body if last else {b.key: list(b.skeleton) for b in form.blocks}
+    before = last.meta.get("manual", []) if last else []
+
+    def text(block: list[str] | None) -> str:  # форма делит текст на абзацы по пустой строке
+        return "\n\n".join(block or [])
+
+    return [
+        b.key
+        for b in form.blocks
+        if body.get(b.key) and (b.key in before or text(body[b.key]) != text(old.get(b.key)))
+    ]
+
+
 def last_version(db: Session, document_id: int) -> RckDocumentVersion | None:
     return db.scalar(
         select(RckDocumentVersion)
@@ -310,7 +325,14 @@ def run_draft_job(
     sessions: sessionmaker[Session], llm: LLMClient, s: Settings, job_id: int
 ) -> None:
     def work(data: _Input) -> Callable[[Session], dict[str, Any]]:
-        form = data.form
+        old = data.version.body if data.version else {}
+        manual = data.version.meta.get("manual", []) if data.version else []
+        blocks = [b for b in data.form.blocks if b.key not in manual]
+        if not blocks:
+            raise RckError(
+                "Все разделы написаны вручную. Очистите раздел, который должна подготовить модель"
+            )
+        form = data.form.model_copy(update={"blocks": blocks})
         values = resolve_fields(form, data.project, data.doc.fields)
         query = " ".join([form.name, form.title, *(b.label for b in form.blocks)])
         budget = s.llm_max_context * CHARS_PER_TOKEN // 2  # половина контекста — под материалы
@@ -328,11 +350,13 @@ def run_draft_job(
         failed = len(meta.get("fallback", [])) == len(form.blocks)
         if data.version is not None:
             # Заготовка не заменяет написанный текст: раздел остаётся прежним.
-            old = data.version.body
             kept = [k for k in meta.get("fallback", []) if old.get(k)]
             body |= {k: old[k] for k in kept}
             meta["kept"] = kept
             meta["fallback"] = [k for k in meta.get("fallback", []) if k not in kept]
+        if manual:
+            body |= {k: old[k] for k in manual}
+            meta["manual"] = manual
 
         def save(db: Session) -> dict[str, Any]:
             doc = db.get_one(RckDocument, data.doc.id)

@@ -58,6 +58,7 @@ export interface RckVersion {
     sources?: { kind: "methodical" | "commission_report"; norm: string; quote: string }[];
     fallback?: string[];
     kept?: string[];
+    manual?: string[]; // разделы, написанные человеком
     sources_version?: number;
     model_name?: string;
   };

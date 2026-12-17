@@ -239,7 +239,7 @@ export default function DocumentPage() {
             </Card>
             <Card title="Текст (абзацы разделяются пустой строкой)" size="small" style={{ marginTop: 16 }}>
               {type.blocks.map((b) => (
-                <Form.Item key={b.key} name={["body", b.key]} label={b.label || "Вводная часть"}>
+                <Form.Item key={b.key} name={["body", b.key]} label={b.label || "Вводная часть"} extra={last?.meta.manual?.includes(b.key) ? "Написано вручную: модель этот раздел не изменит. Чтобы она написала его сама, очистите поле" : undefined}>
                   <Input.TextArea autoSize={{ minRows: 3, maxRows: 24 }} />
                 </Form.Item>
               ))}
