@@ -316,11 +316,11 @@ def run_draft_job(
         budget = s.llm_max_context * CHARS_PER_TOKEN // 2  # половина контекста — под материалы
         materials = find_materials(sessions, data.organization_id, query, budget)
         notes = "\n".join(
-            str(v).strip()
-            for v in (
-                data.project.data.get("goals"),
-                data.project.data.get("baseline"),
-                data.doc.fields.get(NOTES),
+            f"{label}: {str(v).strip()}"
+            for label, v in (
+                ("Цель проекта", data.project.data.get("goals")),
+                ("Исходные показатели проекта", data.project.data.get("baseline")),
+                ("Сведения для этого документа", data.doc.fields.get(NOTES)),
             )
             if str(v or "").strip()
         )

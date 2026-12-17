@@ -170,6 +170,7 @@ Variables: `gosdoc_api_url` (адрес ingress), `gosdoc_service_token`
 |---|---|---|
 | `LLM_BASE_URL`, `LLM_MODEL` | — | сервис Inference и модель |
 | `LLM_MAX_CONTEXT` | 8192 | контекст модели в токенах; от него зависят размер фрагментов НПА и объём норм в запросе |
+| `LLM_EXTRA_BODY` | `{}` | дополнительные параметры запроса к модели, JSON. Рассуждающая модель может исчерпать контекст до ответа (в логе — «Ответ модели обрезан»), тогда рассуждения отключают: Ollama — `{"reasoning_effort": "none"}`, vLLM с Qwen — `{"chat_template_kwargs": {"enable_thinking": false}}` |
 | `EMBEDDINGS_BASE_URL`, `EMBEDDINGS_MODEL` | как у LLM | модель эмбеддингов (может быть отдельным сервисом) |
 | `ELASTICSEARCH_URL` | пусто | полнотекстовый поиск по НПА; пусто — поиск средствами PostgreSQL |
 | `VECTOR_STORE_URL`, `VECTOR_STORE` | пусто, chroma | векторный поиск по НПА (`milvus` в проде); пустой адрес — отключён, эмбеддинги не нужны |

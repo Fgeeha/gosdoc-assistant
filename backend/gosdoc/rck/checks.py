@@ -170,7 +170,8 @@ class _Facts:
 
 
 def _number(text: str) -> str:
-    return re.sub(r"[ \u00a0]", "", text).replace(",", ".")
+    # «08:30» и «8:30» — одно время.
+    return re.sub(r"[ \u00a0]", "", text).replace(",", ".").lstrip("0") or "0"
 
 
 def _split_facts(text: str) -> _Facts:

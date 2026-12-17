@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 from gosdoc.core.config import Settings
 from gosdoc.core.llm import LLMClient
 
@@ -30,3 +31,19 @@ def test_chat_and_embeddings_use_configured_urls() -> None:
         "http://llm.fgau.local/v1/chat/completions",
         "http://emb.fgau.local/v1/embeddings",
     ]
+
+
+def test_extra_body_and_truncated_answer(caplog: pytest.LogCaptureFixture) -> None:
+    """Рассуждающая модель исчерпала контекст: ответа нет, в логе — причина."""
+    sent: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        choice = {"finish_reason": "length", "message": {"content": None}}
+        return httpx.Response(200, json={"choices": [choice]})
+
+    s = Settings(llm_extra_body={"reasoning_effort": "none"})
+    llm = LLMClient(s, transport=httpx.MockTransport(handler))
+    assert llm.chat([{"role": "user", "content": "x"}]) == ""
+    assert sent[0]["reasoning_effort"] == "none"
+    assert "обрезан" in caplog.text
