@@ -146,6 +146,9 @@ def test_review_reports_gaps() -> None:
     r = review(form, p, document(number="", date=None), {"basis": ["[уточнить: основание]"]})
     assert r.missing == ["Номер", "Дата", "Планируемые мероприятия"]
     assert r.placeholders == ["[уточнить: основание]"]
+    for f in forms().values():  # пустые разделы названы по-русски, а не служебным ключом
+        names = review(f, p, document(type="x"), {}).missing
+        assert names and not any(n.isascii() for n in names), names
     early = review(form, p, document(date=date(2026, 11, 1)), body)
     assert {x["id"]: x["ok"] for x in early.rules}["dates"] is False
 

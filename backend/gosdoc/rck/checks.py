@@ -283,7 +283,7 @@ def review(
     missing += [label for label, ok in (("Номер", doc.number), ("Дата", doc.date)) if not ok]
     paragraphs = [p for b in form.blocks for p in body.get(b.key, [])]
     # Пустой блок — тоже пробел: иначе документ без текста прошёл бы утверждение.
-    missing += [b.label or b.key for b in form.blocks if is_empty(body.get(b.key))]
+    missing += [b.label or "Вводная часть" for b in form.blocks if is_empty(body.get(b.key))]
     entered = [
         v for value in values.values() for v in ([value] if isinstance(value, str) else value)
     ]
