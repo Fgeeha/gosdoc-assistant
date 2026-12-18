@@ -38,7 +38,15 @@ from gosdoc.docs_check.npa import (
     upsert_registry,
     visible_acts,
 )
-from gosdoc.docs_check.npa_refs import KINDS, canonical_key, extract_refs, gost_number, parse_header
+from gosdoc.docs_check.npa_refs import (
+    KINDS,
+    MATERIAL_KINDS,
+    ActHeader,
+    canonical_key,
+    extract_refs,
+    gost_number,
+    parse_header,
+)
 from gosdoc.docs_check.revise import REVISE_JOB, system_prompt
 from gosdoc.docs_check.service import CHECK_JOB
 
@@ -270,14 +278,30 @@ def upload_npa(
     files: list[UploadFile],
     shared: bool = Form(False),
     effective_from: dt.date | None = Form(None),
+    kind: str = Form(""),
+    number: str = Form("", max_length=100),
+    title: str = Form("", max_length=1000),
     db: Session = Depends(get_db, scope="function"),
     user: User = Depends(npa_admin),
     storage: FileStorage = Depends(get_storage),
     enqueue: Enqueue = Depends(get_enqueue),
 ) -> list[UploadOut]:
-    """DOCX/HTML/PDF по одному, пакетом или zip-архивом. Индексация — в фоне."""
+    """DOCX/HTML/PDF по одному, пакетом или zip-архивом. Индексация — в фоне.
+
+    Методические рекомендации и заключения комиссий (kind) загружаются по одному файлу с
+    номером и названием от сотрудника: по заголовку, как у НПА, их не распознать.
+    """
     if shared and "sys_admin" not in user.roles:
         raise HTTPException(403, "Общие акты загружает администратор системы")
+    given: ActHeader | None = None
+    if kind:
+        if kind not in MATERIAL_KINDS:
+            raise HTTPException(400, "Вид указывается только для материалов РЦК")
+        if not number.strip():
+            raise HTTPException(400, "Укажите номер или обозначение материала")
+        if len(files) != 1 or (files[0].filename or "").lower().endswith(".zip"):
+            raise HTTPException(400, "Материалы РЦК загружаются по одному файлу")
+        given = ActHeader(kind, number.strip(), None, title.strip(), None)
     s = get_settings()
     out: list[UploadOut] = []
     queued: list[int] = []
@@ -286,7 +310,7 @@ def upload_npa(
         for name, data in _unpack(upload.filename or "file", raw):
             try:
                 paragraphs = extract_paragraphs(data, name, ocr=False)
-                header = parse_header(paragraphs)
+                header = given or parse_header(paragraphs)
                 if header is None:
                     raise TextExtractionError(
                         "не удалось определить вид, номер и дату акта по заголовку"

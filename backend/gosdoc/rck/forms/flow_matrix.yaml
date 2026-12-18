@@ -1,0 +1,39 @@
+name: Матрица выбора потока
+order: 4  # пункт перечня документов в ТЗ
+stage: Диагностика
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: xlsx
+numbered: false
+heading: МАТРИЦА
+title: выбора пилотного потока
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: w_share, label: "Вес: доля потока в выручке, %", type: number, required: true}
+  - {key: w_demand, label: "Вес: стабильность спроса, %", type: number, required: true}
+  - {key: w_potential, label: "Вес: потенциал улучшений, %", type: number, required: true}
+  - {key: w_spread, label: "Вес: возможность тиражирования, %", type: number, required: true}
+  - {key: w_ready, label: "Вес: готовность участка и команды, %", type: number, required: true}
+  - key: flows
+    label: Потоки (оценка каждого критерия в баллах по единой шкале)
+    type: table
+    required: true
+    columns:
+      - {key: name, label: Поток, width: 3, format: text}
+      - {key: share, label: Доля в выручке, type: number}
+      - {key: demand, label: Стабильность спроса, type: number}
+      - {key: potential, label: Потенциал улучшений, type: number}
+      - {key: spread, label: Тиражирование, type: number}
+      - {key: ready, label: Готовность, type: number}
+      - {key: score, label: Взвешенная оценка, type: number, formula: "(share * w_share + demand * w_demand + potential * w_potential + spread * w_spread + ready * w_ready) / (w_share + w_demand + w_potential + w_spread + w_ready)"}
+      - {key: place, label: Место, type: number, formula: "rank(score)"}
+results:
+  - {key: weights, label: "Сумма весов, % (должна быть 100)", formula: "w_share + w_demand + w_potential + w_spread + w_ready"}
+layout: [enterprise, w_share, w_demand, w_potential, w_spread, w_ready, flows, results, rationale]
+blocks:
+  - key: rationale
+    label: Вывод
+    prompt: один абзац — какой поток занял первое место и за счёт каких оценок; только по данным таблицы
+    skeleton: ["[уточнить: вывод по матрице]"]
+checklist:
+  - {id: compared, text: "Оценено больше одного потока"}
+  - {id: rationale, text: "Вывод называет поток, занявший первое место"}

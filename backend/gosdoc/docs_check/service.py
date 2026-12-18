@@ -11,6 +11,7 @@ from gosdoc.core.audit import audit
 from gosdoc.core.config import Settings
 from gosdoc.core.db import Job, StoredFile
 from gosdoc.core.files import save_file
+from gosdoc.core.jobs import fail_job, start_job
 from gosdoc.core.llm import LLMClient, SystemPrompt
 from gosdoc.core.storage import FileStorage
 from gosdoc.core.text import TextExtractionError, extract_paragraphs
@@ -25,22 +26,6 @@ CHECK_JOB = "docs_check"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-def _start(sessions: sessionmaker[Session], job_id: int) -> bool:
-    with sessions.begin() as db:
-        job = db.get(Job, job_id)
-        if job is None or job.status != "queued":
-            return False
-        job.status, job.started_at = "running", datetime.now(UTC)
-    return True
-
-
-def _fail(sessions: sessionmaker[Session], job_id: int, message: str) -> None:
-    with sessions.begin() as db:
-        job = db.get(Job, job_id)
-        if job is not None:
-            job.status, job.error, job.finished_at = "failed", message, datetime.now(UTC)
-
-
 def run_check_job(
     sessions: sessionmaker[Session],
     storage: FileStorage,
@@ -48,7 +33,7 @@ def run_check_job(
     s: Settings,
     job_id: int,
 ) -> None:
-    if not _start(sessions, job_id):
+    if not start_job(sessions, job_id):
         return
     try:
         with sessions.begin() as db:
@@ -125,10 +110,10 @@ def run_check_job(
                 details=summary,
             )
     except TextExtractionError as e:
-        _fail(sessions, job_id, str(e))
+        fail_job(sessions, job_id, str(e))
     except Exception:
         log.exception("Сбой проверки документа, задача %s", job_id)
-        _fail(sessions, job_id, "Внутренняя ошибка проверки, обратитесь к администратору")
+        fail_job(sessions, job_id, "Внутренняя ошибка проверки, обратитесь к администратору")
 
 
 def run_revise_job(
@@ -139,7 +124,7 @@ def run_revise_job(
     job_id: int,
 ) -> None:
     """Актуализация ИИ по замечаниям и промпту, выбранным при запуске (api.create_revision)."""
-    if not _start(sessions, job_id):
+    if not start_job(sessions, job_id):
         return
     try:
         with sessions.begin() as db:
@@ -199,10 +184,10 @@ def run_revise_job(
                 },
             )
     except TextExtractionError as e:
-        _fail(sessions, job_id, str(e))
+        fail_job(sessions, job_id, str(e))
     except Exception:
         log.exception("Сбой актуализации документа, задача %s", job_id)
-        _fail(sessions, job_id, "Внутренняя ошибка актуализации, обратитесь к администратору")
+        fail_job(sessions, job_id, "Внутренняя ошибка актуализации, обратитесь к администратору")
 
 
 def run_index_job(

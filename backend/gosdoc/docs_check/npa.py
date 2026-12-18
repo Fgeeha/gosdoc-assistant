@@ -17,7 +17,14 @@ from gosdoc.core.llm import LLMClient
 from gosdoc.core.storage import FileStorage
 from gosdoc.core.text import extract_paragraphs
 from gosdoc.docs_check.models import NpaAct, NpaChangeLog, NpaChunk, NpaEdition
-from gosdoc.docs_check.npa_refs import KINDS, LAW_KINDS, ActHeader, canonical_key
+from gosdoc.docs_check.npa_refs import (
+    KINDS,
+    LAW_KINDS,
+    MATERIAL_KINDS,
+    NORM_KINDS,
+    ActHeader,
+    canonical_key,
+)
 from rag.chunker import chunk_act
 from rag.search import ChromaIndex, ElasticIndex, IndexedChunk, MilvusIndex, TextIndex, VectorIndex
 
@@ -37,6 +44,7 @@ class PgTextIndex:
 
     Отдельного индекса нет: фрагменты уже лежат в npa_chunks, поэтому запись и
     удаление здесь пустые. Слова запроса объединяются по «или», как в match у Elasticsearch.
+    kinds — в каких видах актов искать; материалы РЦК ищутся только так, без внешних индексов.
     """
 
     _SEARCH = text(
@@ -51,13 +59,15 @@ class PgTextIndex:
         JOIN npa_editions e ON e.id = c.edition_id
         JOIN npa_acts a ON a.id = e.act_id, q
         WHERE c.tsv @@ q.q AND (a.organization_id IS NULL OR a.organization_id = :org)
+          AND a.kind = ANY(:kinds)
         ORDER BY ts_rank(c.tsv, q.q, 1) DESC, c.id
         LIMIT :k
         """
     )
 
-    def __init__(self, sessions: sessionmaker[Session]) -> None:
+    def __init__(self, sessions: sessionmaker[Session], kinds: Sequence[str] = NORM_KINDS) -> None:
         self.sessions = sessions
+        self.kinds = list(kinds)
 
     def ensure(self) -> None: ...
     def add(self, chunks: Sequence[IndexedChunk]) -> None: ...
@@ -65,7 +75,8 @@ class PgTextIndex:
 
     def search(self, query: str, organization_id: int, k: int) -> list[str]:
         with self.sessions() as db:
-            rows = db.execute(self._SEARCH, {"query": query, "org": organization_id, "k": k})
+            params = {"query": query, "org": organization_id, "k": k, "kinds": self.kinds}
+            rows = db.execute(self._SEARCH, params)
             return [str(r[0]) for r in rows]
 
 
@@ -90,6 +101,10 @@ def act_label(act: NpaAct) -> str:
     title = f" «{act.title}»" if act.title else ""
     if act.kind == "gost":  # «ГОСТ Р 7.0.97-2016 «…»»: у стандарта нет «№» и даты в ссылке
         return f"ГОСТ {act.number}{title}"
+    if act.kind == "methodical":  # «МР-43-2026 «…»»: вид уже есть в обозначении
+        return f"{act.number}{title}"
+    if act.kind == "commission_report":
+        return f"{KINDS[act.kind]}: {act.number}{title}"
     kind = KINDS.get(act.kind, act.kind)
     adopted = f" от {act.adopted_at:%d.%m.%Y}" if act.adopted_at else ""
     return f"{kind}{adopted} № {act.number}{title}"
@@ -319,10 +334,14 @@ def index_edition(
             for r in rows
         ]
 
-    backends.text.ensure()
-    backends.text.delete_edition(edition_id)
-    backends.text.add(chunks)
-    if backends.vectors is not None:
+    # Материалы РЦК ищутся в PostgreSQL (PgTextIndex с видами): во внешних индексах они
+    # занимали бы места норм в выдаче обычной проверки.
+    external = act.kind not in MATERIAL_KINDS
+    if external:
+        backends.text.ensure()
+        backends.text.delete_edition(edition_id)
+        backends.text.add(chunks)
+    if external and backends.vectors is not None:
         for i in range(0, len(chunks), EMBED_BATCH):
             batch = chunks[i : i + EMBED_BATCH]
             vectors = backends.llm.embed([c.text for c in batch])

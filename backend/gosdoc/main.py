@@ -11,6 +11,7 @@ from gosdoc.core.health import CRITICAL, check_dependencies
 from gosdoc.core.logging import setup_logging
 from gosdoc.docs_check import api as docs_check
 from gosdoc.letters import api as letters
+from gosdoc.rck import api as rck
 from gosdoc.tables import api as tables
 
 
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
         letters.blanks_router,
         docs_check.router,
         docs_check.npa_router,
+        rck.router,
         internal.router,
     )
     for r in routers:

@@ -10,6 +10,7 @@ import io
 from dataclasses import asdict, dataclass, field
 
 from docx import Document
+from docx.document import Document as DocxDocument
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_PARAGRAPH_ALIGNMENT
 from docx.oxml import OxmlElement
@@ -107,12 +108,12 @@ def _fmt(
     return p
 
 
-def _add(container: object, text: str, size: int = TEXT_PT, **kw: object) -> Paragraph:
+def add_text(container: object, text: str, size: int = TEXT_PT, **kw: object) -> Paragraph:
     p = container.add_paragraph(text)  # type: ignore[attr-defined]
     return _fmt(p, size, **kw)  # type: ignore[arg-type]
 
 
-def _no_borders(table: object) -> None:
+def no_borders(table: object) -> None:
     tbl_pr = table._tbl.tblPr  # type: ignore[attr-defined]
     borders = OxmlElement("w:tblBorders")
     for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
@@ -122,15 +123,15 @@ def _no_borders(table: object) -> None:
     tbl_pr.append(borders)
 
 
-def _cell(cell: _Cell, lines: list[str], size: int, **kw: object) -> None:
+def fill_cell(cell: _Cell, lines: list[str], size: int, **kw: object) -> None:
     cell.paragraphs[0].text = lines[0] if lines else ""
     _fmt(cell.paragraphs[0], size, **kw)  # type: ignore[arg-type]
     for line in lines[1:]:
         _fmt(cell.add_paragraph(line), size, **kw)  # type: ignore[arg-type]
 
 
-def build_docx(doc: LetterDoc) -> bytes:
-    """Письмо на встроенном бланке (угловое расположение реквизитов бланка)."""
+def new_document() -> DocxDocument:
+    """Пустой документ A4 с полями и шрифтом по ГОСТ."""
     d = Document()
     section = d.sections[0]
     section.page_width, section.page_height = Mm(210), Mm(297)
@@ -139,57 +140,63 @@ def build_docx(doc: LetterDoc) -> bytes:
     normal = d.styles["Normal"]
     normal.font.name, normal.font.size = FONT, Pt(TEXT_PT)
     normal.element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
+    return d
+
+
+def build_docx(doc: LetterDoc) -> bytes:
+    """Письмо на встроенном бланке (угловое расположение реквизитов бланка)."""
+    d = new_document()
 
     # Шапка: слева — бланк, дата и номер, ссылка на входящий; справа — адресат.
     header = d.add_table(rows=1, cols=2)
     header.alignment = WD_TABLE_ALIGNMENT.LEFT
-    _no_borders(header)
+    no_borders(header)
     left, right = header.rows[0].cells
     left.width, right.width = Cm(9), Cm(9)
-    _cell(left, [doc.org_name], REQUISITES_PT, align=WD_ALIGN_PARAGRAPH.CENTER, bold=True)
+    fill_cell(left, [doc.org_name], REQUISITES_PT, align=WD_ALIGN_PARAGRAPH.CENTER, bold=True)
     for line in doc.org_details:
         _fmt(left.add_paragraph(line), REQUISITES_PT - 2, align=WD_ALIGN_PARAGRAPH.CENTER)
     _fmt(left.add_paragraph(""), REQUISITES_PT)
     _fmt(left.add_paragraph(f"{doc.date_text} № {doc.number or '_____'}"), REQUISITES_PT)
     if doc.incoming_ref:
         _fmt(left.add_paragraph(doc.incoming_ref), REQUISITES_PT)
-    _cell(right, doc.addressee or [""], TEXT_PT)
+    fill_cell(right, doc.addressee or [""], TEXT_PT)
 
-    _add(d, "", space_after=0)
+    add_text(d, "", space_after=0)
     if doc.title:
-        _add(d, doc.title, align=WD_ALIGN_PARAGRAPH.LEFT, space_after=12)
+        add_text(d, doc.title, align=WD_ALIGN_PARAGRAPH.LEFT, space_after=12)
     if doc.greeting:
-        _add(d, doc.greeting, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=12)
+        add_text(d, doc.greeting, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=12)
     for text in doc.paragraphs:
-        _add(d, text, align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True)
+        add_text(d, text, align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True)
     if doc.closing:
-        _add(d, doc.closing, align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True)
+        add_text(d, doc.closing, align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True)
 
     if doc.attachments:
-        _add(d, "")
+        add_text(d, "")
         if len(doc.attachments) == 1:
-            _add(d, f"Приложение: {doc.attachments[0]}", align=WD_ALIGN_PARAGRAPH.LEFT)
+            add_text(d, f"Приложение: {doc.attachments[0]}", align=WD_ALIGN_PARAGRAPH.LEFT)
         else:
-            _add(d, "Приложение:", align=WD_ALIGN_PARAGRAPH.LEFT)
+            add_text(d, "Приложение:", align=WD_ALIGN_PARAGRAPH.LEFT)
             for i, a in enumerate(doc.attachments, 1):
-                _add(d, f"{i}. {a}", align=WD_ALIGN_PARAGRAPH.LEFT)
+                add_text(d, f"{i}. {a}", align=WD_ALIGN_PARAGRAPH.LEFT)
 
     # Подпись: должность — от левого поля, расшифровка — у правого (п. 5.23).
-    _add(d, "")
-    _add(d, "")
+    add_text(d, "")
+    add_text(d, "")
     sign = d.add_table(rows=1, cols=2)
-    _no_borders(sign)
+    no_borders(sign)
     pos, name = sign.rows[0].cells
     pos.width, name.width = Cm(10), Cm(8)
-    _cell(pos, doc.signer_position.splitlines() or [""], TEXT_PT, align=WD_ALIGN_PARAGRAPH.LEFT)
-    _cell(name, [doc.signer_name], TEXT_PT, align=WD_ALIGN_PARAGRAPH.RIGHT)
+    fill_cell(pos, doc.signer_position.splitlines() or [""], TEXT_PT, align=WD_ALIGN_PARAGRAPH.LEFT)
+    fill_cell(name, [doc.signer_name], TEXT_PT, align=WD_ALIGN_PARAGRAPH.RIGHT)
 
     if doc.executor:  # отметка об исполнителе — внизу слева (п. 5.27)
-        _add(d, "")
-        _add(d, "")
-        _add(d, doc.executor, EXECUTOR_PT, align=WD_ALIGN_PARAGRAPH.LEFT)
+        add_text(d, "")
+        add_text(d, "")
+        add_text(d, doc.executor, EXECUTOR_PT, align=WD_ALIGN_PARAGRAPH.LEFT)
         if doc.executor_phone:
-            _add(d, doc.executor_phone, EXECUTOR_PT, align=WD_ALIGN_PARAGRAPH.LEFT)
+            add_text(d, doc.executor_phone, EXECUTOR_PT, align=WD_ALIGN_PARAGRAPH.LEFT)
     buf = io.BytesIO()
     d.save(buf)
     return buf.getvalue()
@@ -197,9 +204,13 @@ def build_docx(doc: LetterDoc) -> bytes:
 
 def render_blank(template: bytes, doc: LetterDoc) -> bytes:
     """Письмо на бланке организации (DOCX-шаблон docxtpl)."""
+    return render_template(template, doc.context())
+
+
+def render_template(template: bytes, context: dict[str, object]) -> bytes:
     tpl = DocxTemplate(io.BytesIO(template))
     # Бланк загружает администратор организации: шаблон не должен добираться до Python.
-    tpl.render(doc.context(), jinja_env=SandboxedEnvironment(autoescape=True))
+    tpl.render(context, jinja_env=SandboxedEnvironment(autoescape=True))
     buf = io.BytesIO()
     tpl.save(buf)
     return buf.getvalue()

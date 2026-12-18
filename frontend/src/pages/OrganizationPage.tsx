@@ -5,6 +5,7 @@ import { api } from "../api";
 import RevisePromptCard from "./docs/RevisePromptCard";
 import LetterPromptsCard from "./letters/LetterPromptsCard";
 import type { Blank } from "./letters/types";
+import TemplatesCard from "./rck/TemplatesCard";
 
 interface Holiday {
   date: string;
@@ -114,6 +115,8 @@ export default function OrganizationPage() {
           <Button style={{ marginTop: 8 }}>Загрузить бланк</Button>
         </Upload>
       </Card>
+
+      <TemplatesCard />
 
       <LetterPromptsCard />
 

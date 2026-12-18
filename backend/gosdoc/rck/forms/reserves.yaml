@@ -1,0 +1,45 @@
+name: Вскрытие резервов производительности
+order: 16  # пункт перечня документов в ТЗ
+stage: Диагностика
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: xlsx
+numbered: false
+heading: ВСКРЫТИЕ
+title: резервов производительности
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: fund, label: "Рабочее время смены без перерывов, мин", type: number, required: true}
+  - {key: demand, label: "Потребность, шт. в смену", type: number, required: true}
+  - key: steps
+    label: Операции
+    type: table
+    required: true
+    columns:
+      - {key: name, label: Операция, width: 3, format: text}
+      - {key: places, label: "Рабочих мест, ед.", type: number}
+      - {key: ct, label: "Время цикла, с", type: number}
+      - {key: fact, label: "Факт за смену, шт.", type: number}
+      - {key: power, label: "Возможный выпуск, шт.", type: number, formula: "fund * 60 / ct * places"}
+      - {key: load, label: "Использование, %", type: number, formula: "fact / power * 100"}
+      - {key: reserve, label: "Резерв, шт.", type: number, formula: "power - fact"}
+      - {key: spare, label: "Запас к потребности, шт.", type: number, formula: "power - demand"}
+results:
+  - {key: takt, label: "Время такта, с", formula: "fund * 60 / demand"}
+  - {key: limit, label: "Возможный выпуск узкого места, шт. в смену", formula: "min(steps.power)"}
+  - {key: now, label: "Наименьший фактический выпуск, шт. в смену", formula: "min(steps.fact)"}
+  - {key: growth, label: "Резерв роста выпуска без новых рабочих мест, %", formula: "(limit - now) / now * 100"}
+layout: [enterprise, flow, fund, demand, steps, results, summary, actions]
+blocks:
+  - key: summary
+    label: Узкое место и причины потерь
+    prompt: один-два абзаца — какая операция ограничивает выпуск и где наибольший резерв; только по таблице и расчёту
+    skeleton: ["[уточнить: узкое место и причины потерь]"]
+  - key: actions
+    label: Предложения
+    prompt: предложения по использованию резервов, названные во входных данных, по одному в абзаце
+    numbered: true
+    skeleton: ["[уточнить: предложения по использованию резервов]"]
+checklist:
+  - {id: limit, text: "Названа операция, которая ограничивает выпуск"}
+  - {id: actions, text: "Есть предложения по использованию резервов"}

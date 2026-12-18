@@ -1,12 +1,15 @@
 """Клиент OpenAI-совместимого API (Inference / Sherpa / mock), ADR-0008."""
 
 import hashlib
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from gosdoc.core.config import Settings
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -54,10 +57,20 @@ class LLMClient:
 
     def chat(self, messages: list[dict[str, str]], **params: Any) -> str:
         """Возвращает текст первого варианта ответа."""
-        body = {"model": self.s.llm_model, "messages": messages, "temperature": 0, **params}
+        body = {
+            "model": self.s.llm_model,
+            "messages": messages,
+            "temperature": 0,
+            **self.s.llm_extra_body,
+            **params,
+        }
         r = self.chat_http.post("chat/completions", json=body)
         r.raise_for_status()
-        return str(r.json()["choices"][0]["message"]["content"])
+        choice = r.json()["choices"][0]
+        if choice.get("finish_reason") == "length":
+            # Частая причина — рассуждающая модель исчерпала контекст до ответа (LLM_EXTRA_BODY).
+            log.warning("Ответ модели обрезан: исчерпан контекст")
+        return choice["message"]["content"] or ""
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         r = self.emb_http.post(

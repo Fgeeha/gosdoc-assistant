@@ -36,6 +36,7 @@ export interface Me {
 export const ROLE_NAMES: Record<string, string> = {
   user: "Пользователь",
   manager: "Руководитель",
+  rck_pm: "Руководитель проекта РЦК",
   npa_admin: "Администратор нормативной базы",
   sys_admin: "Администратор системы",
 };

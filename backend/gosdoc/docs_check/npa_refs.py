@@ -18,7 +18,12 @@ KINDS = {
     "government_order": "Распоряжение Правительства РФ",
     "order": "Приказ",
     "gost": "ГОСТ",
+    "methodical": "Методические рекомендации ФЦК",
+    "commission_report": "Заключение сертификационной комиссии",
 }
+# Материалы модуля РЦК — не нормы права: обычная проверка документов на них не ссылается.
+MATERIAL_KINDS = ("methodical", "commission_report")
+NORM_KINDS = tuple(k for k in KINDS if k not in MATERIAL_KINDS)
 MONTHS = {
     m: i
     for i, m in enumerate(
@@ -117,6 +122,8 @@ def gost_number(designation: str) -> str:
 def canonical_key(kind: str, number: str, adopted_at: date | None) -> str:
     if kind == "gost":
         return f"{kind}:" + re.sub(r"\s+", "", gost_number(number)).upper()
+    if kind in MATERIAL_KINDS:  # «МР-43-2026», «Самарская область, 2025»: номер задаёт сотрудник
+        return f"{kind}:" + re.sub(r"\s+", " ", number).strip().upper()
     number = re.sub(r"\s+", "", number).upper().replace("N", "№").lstrip("№")
     if kind in LAW_KINDS:  # номера законов повторяются по годам: 273-ФЗ есть и в 2008, и в 2012
         return f"{kind}:{number}:{adopted_at.year}" if adopted_at else f"{kind}:{number}"

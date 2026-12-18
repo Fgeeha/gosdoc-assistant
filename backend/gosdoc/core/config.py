@@ -1,7 +1,7 @@
 """Конфигурация приложения: только переменные окружения (и .env в разработке)."""
 
 from functools import lru_cache
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     llm_api_key: str = "none"
     llm_max_context: int = 8192
     llm_timeout_s: float = 120.0
+    # Дополнительные параметры запроса, JSON: например {"reasoning_effort": "none"}.
+    llm_extra_body: dict[str, Any] = {}
     embeddings_base_url: str | None = None  # None — тот же сервис, что и LLM
     embeddings_model: str = "mock-embeddings"
     embeddings_api_key: str | None = None

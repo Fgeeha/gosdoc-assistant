@@ -29,7 +29,7 @@ def test_sync_logs_each_prompt_version_once() -> None:
         return httpx.Response(200, json={})
 
     prompts = collect_prompts()
-    assert {p.module for p in prompts} == {"tables", "letters", "docs_check", "docs_revise"}
+    assert {p.module for p in prompts} == {"tables", "letters", "docs_check", "docs_revise", "rck"}
     client = MlflowClient(
         Settings(mlflow_url="http://mlflow", llm_model="m1"), transport=httpx.MockTransport(handler)
     )

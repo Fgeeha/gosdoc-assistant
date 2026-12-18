@@ -1,0 +1,51 @@
+name: Презентация стартового совещания
+order: 6  # пункт перечня документов в ТЗ
+stage: Старт
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: pptx
+numbered: false
+heading: СТАРТОВОЕ СОВЕЩАНИЕ
+title: Стартовое совещание по проекту
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: started_on, label: Дата начала мероприятий, type: date, required: true, from: started_on}
+  - {key: team, label: Рабочая группа, type: list, required: true, from: team, format: people}
+  - key: targets
+    label: Целевые показатели
+    type: table
+    required: true
+    from: project_numbers.metrics
+    columns:
+      - {key: name, label: Показатель, width: 3, format: text}
+      - {key: unit, label: Ед. изм.}
+      - {key: before, label: Сейчас, type: number}
+      - {key: target, label: Цель, type: number}
+      - {key: change, label: "Изменение, %", type: number, formula: "(target - before) / before * 100"}
+  - key: plan
+    label: План работ
+    type: table
+    required: true
+    columns:
+      - {key: step, label: Этап, width: 4, format: text}
+      - {key: term, label: Срок, width: 2}
+      - {key: person, label: Ответственный, width: 2, format: people}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name, format: person}
+layout: [goal, flow_info, targets, team, plan, decisions]
+blocks:
+  - key: goal
+    label: Цель проекта
+    prompt: 2–3 коротких тезиса о цели проекта по входным данным, по одному в абзаце
+    skeleton: ["[уточнить: цель проекта]"]
+  - key: flow_info
+    label: Пилотный поток и его проблемы
+    prompt: 3–5 коротких тезисов о потоке и его проблемах, по одному в абзаце; только из входных данных
+    skeleton: ["[уточнить: проблемы потока]"]
+  - key: decisions
+    label: Что требуется от участников
+    prompt: 2–4 коротких тезиса — что нужно решить или обеспечить на старте, по входным данным
+    skeleton: ["[уточнить: решения стартового совещания]"]
+checklist:
+  - {id: goal, text: "Указана измеримая цель проекта"}
+  - {id: plan, text: "У этапов плана есть сроки и ответственные"}
