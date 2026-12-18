@@ -6,8 +6,8 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from gosdoc.rck import tidy
-from gosdoc.rck.checks import plain
 from gosdoc.rck.registry import forms
+from gosdoc.rck.values import plain
 
 Short = Annotated[str, Field(max_length=500), AfterValidator(plain)]
 Long = Annotated[str, Field(max_length=10000), AfterValidator(plain)]
@@ -18,6 +18,16 @@ Lines = Annotated[
 # Введённое в карточке приводится в порядок при сохранении, как и поля документа.
 Phrase = Annotated[Short, AfterValidator(tidy.sentence)]
 Person = Annotated[Short, AfterValidator(tidy.person)]
+
+Rows = Annotated[
+    list[
+        dict[
+            Annotated[str, Field(max_length=50)],
+            Annotated[str, Field(max_length=2000), AfterValidator(plain)],
+        ]
+    ],
+    Field(max_length=100),
+]
 
 
 class ProjectData(BaseModel):
@@ -63,6 +73,7 @@ class DocumentRow(BaseModel):
     date: dt.date | None
     status: str
     version: int | None
+    cycle: str | None  # номер цикла улучшений
     gaps: int  # незаполненные поля, пометки «уточнить» и неподтверждённые факты
 
 
@@ -84,7 +95,7 @@ class DocumentCreate(BaseModel):
 class DocumentUpdate(BaseModel):
     number: Short = Field(default="", max_length=100)
     date: dt.date | None = None
-    fields: dict[str, Long | Lines] = Field(default_factory=dict)
+    fields: dict[str, Long | Lines | Rows] = Field(default_factory=dict)
     body: dict[str, Lines] | None = None  # None — сохранить только поля, без новой версии
 
 

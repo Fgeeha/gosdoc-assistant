@@ -8,7 +8,9 @@ import io
 from typing import Any
 
 from docx.document import Document as DocxDocument
+from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
 from docx.shared import Cm
 
 from gosdoc.letters.gost import (
@@ -18,10 +20,14 @@ from gosdoc.letters.gost import (
     no_borders,
     render_template,
 )
-from gosdoc.rck.checks import Review, Value, compose, human
+from gosdoc.rck.checks import Review, compose, title
 from gosdoc.rck.models import RckDocument, RckDocumentVersion, RckProject
-from gosdoc.rck.registry import Form
+from gosdoc.rck.registry import Form, FormField
+from gosdoc.rck.render_pptx import render_deck, render_map
+from gosdoc.rck.render_xlsx import render_xlsx
+from gosdoc.rck.values import Rows, Value, as_rows, human
 
+PORTRAIT_WIDTH = 12  # сумма ширин колонок, при которой таблица ещё помещается на книжном листе
 NOT_VERIFIED = "Форма не сверена с методическими рекомендациями ФЦК."
 RESULT_NAMES = {
     "yes": "выполнено",
@@ -40,7 +46,7 @@ def _bytes(d: DocxDocument) -> bytes:
 
 def template_vars(form: Form) -> set[str]:
     """Переменные, доступные в бланке формы."""
-    own = {f.key for f in form.fields} | {b.key for b in form.blocks}
+    own = form.value_keys() | {b.key for b in form.blocks}
     return own | {"project_name", "number", "date", "title"}
 
 
@@ -52,23 +58,37 @@ def render_document(
     body: dict[str, Any],
     template: bytes | None = None,
 ) -> bytes:
+    """Файл документа в формате формы. Свой бланк бывает только у документа Word."""
+    if form.output == "xlsx":
+        return render_xlsx(form, project, doc, values, body)
+    if form.output == "pptx":
+        return render_deck(form, project, doc, values, body)
+    if form.output == "map":
+        return render_map(form, project, doc, values, body)
     if template is not None:
         context: dict[str, object] = {}
         for f in form.fields:
             value = values.get(f.key, f"[уточнить: {f.label}]")
             # Списочное поле в шаблоне всегда перебирают циклом.
-            as_list = [value] if f.type == "list" and isinstance(value, str) else value
+            many = f.type in ("list", "table")
+            as_list = [value] if many and isinstance(value, str) else value
             context[f.key] = as_list if isinstance(as_list, list) else human(as_list, f.type)
         context |= {b.key: body.get(b.key, []) for b in form.blocks}
         context |= {
             "project_name": project.name,
             "number": doc.number or "_____",
             "date": f"{doc.date:%d.%m.%Y}" if doc.date else "__________",
-            "title": form.title,
+            "title": title(form, values),
+            **{x.key: values.get(x.key, "—") for x in form.results},
         }
         return render_template(template, context)
 
     d = new_document()
+    tables = {f.key: f for f in form.fields if f.type == "table"}
+    if any(sum(c.width for c in f.columns) > PORTRAIT_WIDTH for f in tables.values()):
+        page = d.sections[0]
+        page.orientation = WD_ORIENT.LANDSCAPE
+        page.page_width, page.page_height = page.page_height, page.page_width
     center, left, justify = (
         WD_ALIGN_PARAGRAPH.CENTER,
         WD_ALIGN_PARAGRAPH.LEFT,
@@ -85,6 +105,9 @@ def render_document(
             add_text(d, line.text, align=left, bold=True).paragraph_format.keep_with_next = True
         elif line.kind == "field":
             add_text(d, line.text, align=left, space_after=6)
+        elif line.kind == "row":
+            if line.key in tables:  # первая строка — вся таблица
+                _table(d, tables.pop(line.key), as_rows(values.get(line.key)))
         else:
             add_text(d, line.text, align=justify, indent=True)
     for signer in form.signers:
@@ -101,6 +124,28 @@ def render_document(
             align=WD_ALIGN_PARAGRAPH.RIGHT,
         )
     return _bytes(d)
+
+
+def _table(d: DocxDocument, f: FormField, rows: Rows) -> None:
+    page = d.sections[0]
+    width = (page.page_width or 0) - (page.left_margin or 0) - (page.right_margin or 0)
+    number = Cm(1.1)
+    total = sum(c.width for c in f.columns)
+    widths = [number, *(int((width - number) * c.width / total) for c in f.columns)]
+    table = d.add_table(rows=1, cols=len(widths))
+    table.style, table.autofit = "Table Grid", False
+    lines = [["№", *(c.label for c in f.columns)]]
+    lines += [[str(n), *(r.get(c.key, "") for c in f.columns)] for n, r in enumerate(rows, 1)]
+    for n, texts in enumerate(lines):
+        row = table.rows[0] if n == 0 else table.add_row()
+        for cell, text, w in zip(row.cells, texts, widths, strict=True):
+            cell.width = w
+            fill_cell(cell, [text], 11, bold=n == 0)
+    for column, w in zip(table.columns, widths, strict=True):
+        column.width = w  # LibreOffice берёт ширину отсюда, Word — из ячеек
+    # Шапка повторяется на каждой странице.
+    table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+    add_text(d, "")
 
 
 def recommendations(form: Form, review: Review, checks: dict[str, Any]) -> list[str]:
@@ -172,8 +217,8 @@ def render_conclusion(
             return [not_loaded]
         return ["Подтверждённых цитатой ссылок нет, сверьте документ вручную."]
 
-    title = "ЗАКЛЮЧЕНИЕ К ДОКУМЕНТУ" + (" (ЧЕРНОВИК)" if doc.is_draft else "")
-    add_text(d, title, 14, align=WD_ALIGN_PARAGRAPH.CENTER, bold=True)
+    heading = "ЗАКЛЮЧЕНИЕ К ДОКУМЕНТУ" + (" (ЧЕРНОВИК)" if doc.is_draft else "")
+    add_text(d, heading, 14, align=WD_ALIGN_PARAGRAPH.CENTER, bold=True)
     add_text(
         d,
         "Подготовлено автоматически, требует проверки сотрудником.",

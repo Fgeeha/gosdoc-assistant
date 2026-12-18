@@ -7,6 +7,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from gosdoc.rck.registry import FormField
+
 _L = "А-ЯЁа-яё"
 _INITIALS = re.compile(rf"(?<![{_L}])([{_L}])\.\s?([{_L}])(?:\.|(?![{_L}.]))")
 _WORD = re.compile(rf"[{_L}]+")
@@ -56,6 +58,8 @@ def person(text: str) -> str:
 
 def people(text: str) -> str:
     """«иванов иван, начальник цеха» → «Иванов Иван, начальник цеха»: меняется только имя."""
+    if _LEGAL.search(text):
+        return enterprise(text)
     head, comma, tail = text.partition(",")
     words = [w for w in _WORD.findall(head) if len(w) > 1]
     if len(words) <= 3 and not re.search(r"\d", head) and not any(map(_NOT_NAME.match, words)):
@@ -72,6 +76,7 @@ def enterprise(text: str) -> str:
 
 
 FORMATS: dict[str, Callable[[str], str]] = {
+    "raw": str,
     "text": sentence,
     "person": person,
     "people": people,
@@ -83,3 +88,12 @@ def tidy(value: Any, kind: str = "text") -> Any:
     if isinstance(value, list):
         return [FORMATS[kind](v.strip()) for v in value]
     return FORMATS[kind](value.strip())
+
+
+def tidy_field(f: FormField, value: Any) -> Any:
+    """Введённое значение поля; пустые строки и вычисляемые колонки таблицы не сохраняются."""
+    if f.type == "table":
+        formats = {c.key: c.format for c in f.columns if not c.formula and c.type != "blank"}
+        rows = [{k: tidy(v, formats[k]) for k, v in r.items() if k in formats} for r in value]
+        return [r for r in rows if any(r.values())]
+    return tidy(value, f.format) if f.type in ("text", "list") else value.strip()

@@ -13,7 +13,18 @@ from typing import Any, Literal
 
 from gosdoc.docs_check.npa_refs import _DATE, parse_date
 from gosdoc.rck.models import RckDocument, RckProject
-from gosdoc.rck.registry import NOTES, Form
+from gosdoc.rck.registry import CYCLE, NOTES, RESULTS_KEY, Form
+from gosdoc.rck.values import (
+    Value,
+    as_lines,
+    as_rows,
+    flat,
+    human,
+    is_empty,
+    missing_cells,
+    resolve_fields,
+    texts,
+)
 
 PLACEHOLDER = re.compile(r"\[уточнить[^\]]*\]?", re.IGNORECASE)
 _DATES = re.compile(_DATE)
@@ -39,79 +50,50 @@ _NAMES = (
     ),
 )
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
-
-Value = str | list[str]
-
-
-def plain(text: str) -> str:
-    """Без управляющих символов: их не принимают ни JSONB, ни DOCX."""
-    return _CONTROL.sub("", text).strip()
-
-
-def is_empty(value: Any) -> bool:
-    if isinstance(value, list):
-        return not any(str(v).strip() for v in value)
-    return not str(value or "").strip()
-
-
-def project_value(project: RckProject, key: str) -> Any:
-    return getattr(project, key) if key in ("enterprise", "flow") else project.data.get(key)
-
-
-def resolve_fields(form: Form, project: RckProject, fields: dict[str, Any]) -> dict[str, Value]:
-    """Значения полей: введённые в документе, иначе из карточки проекта; пустых в ответе нет."""
-    out: dict[str, Value] = {}
-    for f in form.fields:
-        value = fields.get(f.key)
-        if is_empty(value) and f.source_key:
-            value = project_value(project, f.source_key)
-        if is_empty(value):
-            continue
-        if f.type == "list":
-            items = value if isinstance(value, list) else str(value).splitlines()
-            out[f.key] = [str(v).strip() for v in items if str(v).strip()]
-        else:
-            out[f.key] = str(value).strip()
-    return out
-
 
 @dataclass(frozen=True)
 class Line:
     """Строка документа; kind определяет оформление в DOCX."""
 
-    kind: Literal["heading", "title", "requisite", "label", "field", "text", "item"]
+    kind: Literal["heading", "title", "requisite", "label", "field", "text", "item", "row"]
     text: str
+    key: str = ""  # для row — поле формы: в файле на его месте таблица
 
 
-def human(value: str, kind: str) -> str:
-    """Даты хранятся в ISO, в документе — «17.12.2026»."""
-    if kind != "date":
-        return value
-    try:
-        return f"{date.fromisoformat(value):%d.%m.%Y}"
-    except ValueError:
-        return value
+def title(form: Form, values: dict[str, Value]) -> str:
+    return form.title.replace("{cycle}", str(values.get(CYCLE, "[уточнить: номер цикла]")))
+
+
+def requisite(form: Form, doc: RckDocument) -> str:
+    when = f"{doc.date:%d.%m.%Y}" if doc.date else "__________"
+    return f"{when} № {doc.number or '_____'}" if form.numbered else when
 
 
 def compose(
     form: Form, doc: RckDocument, values: dict[str, Value], body: dict[str, Any]
 ) -> list[Line]:
     """Содержание документа без подписей: общее для DOCX, проверки моделью и заключения."""
-    when = f"{doc.date:%d.%m.%Y}" if doc.date else "__________"
-    lines = [
-        Line("heading", form.heading),
-        Line("title", form.title),
-        Line("requisite", f"{when} № {doc.number or '_____'}"),
-    ]
+    lines = [Line("heading", form.heading), Line("title", title(form, values))]
+    lines.append(Line("requisite", requisite(form, doc)))
     fields = {f.key: f for f in form.fields}
     blocks = {b.key: b for b in form.blocks}
     for key in form.layout:
+        if key == RESULTS_KEY:
+            lines.append(Line("label", "Расчётные показатели:"))
+            lines += [
+                Line("field", f"{r.label}: {values.get(r.key, 'не рассчитывается')}")
+                for r in form.results
+            ]
+            continue
         if (f := fields.get(key)) is not None:
             value = values.get(key, f"[уточнить: {f.label}]")
             if isinstance(value, list):
                 lines.append(Line("label", f"{f.label}:"))
-                lines += [Line("item", f"{n}. {v}") for n, v in enumerate(value, 1)]
+                lines += [Line("item", f"{n}. {v}") for n, v in enumerate(as_lines(value), 1)]
+                lines += [
+                    Line("row", f"{n}. {flat(row, f.columns)}", key)
+                    for n, row in enumerate(as_rows(value), 1)
+                ]
             else:
                 lines.append(Line("field", f"{f.label}: {human(value, f.type)}"))
             continue
@@ -138,7 +120,7 @@ def evidence(lines: list[Line]) -> str:
     for line in lines:
         if line.kind == "label":
             label = line.text
-        elif line.kind in ("field", "text", "item"):
+        elif line.kind in ("field", "text", "item", "row"):
             if line.kind == "field" and PLACEHOLDER.search(line.text):
                 continue
             text = PLACEHOLDER.sub(" ", line.text)
@@ -248,7 +230,7 @@ def known_text(
     """Всё, что известно о проекте из введённых данных, и обозначения найденных методик."""
     parts: list[str] = [project.name, project.enterprise, project.flow, form.title, doc.number]
     for value in [*project.data.values(), *values.values(), doc.fields.get(NOTES)]:
-        parts += [str(v) for v in value] if isinstance(value, list) else [str(value or "")]
+        parts += texts(value)
     if doc.date:
         parts.append(doc.date.isoformat())
     # Цифры из текста методик и заключений — не сведения о проекте, поэтому цитат здесь нет.
@@ -280,13 +262,15 @@ def review(
 ) -> Review:
     values = resolve_fields(form, project, doc.fields)
     missing = [f.label for f in form.fields if f.required and f.key not in values]
-    missing += [label for label, ok in (("Номер", doc.number), ("Дата", doc.date)) if not ok]
+    missing += [x for f in form.fields for x in missing_cells(f, as_rows(values.get(f.key)))]
+    if form.numbered and not doc.number:
+        missing.append("Номер")
+    if not doc.date:
+        missing.append("Дата")
     paragraphs = [p for b in form.blocks for p in body.get(b.key, [])]
     # Пустой блок — тоже пробел: иначе документ без текста прошёл бы утверждение.
     missing += [b.label or "Вводная часть" for b in form.blocks if is_empty(body.get(b.key))]
-    entered = [
-        v for value in values.values() for v in ([value] if isinstance(value, str) else value)
-    ]
+    entered = [t for value in values.values() for t in texts(value)]
     placeholders = [m.group(0) for p in [*paragraphs, *entered] for m in PLACEHOLDER.finditer(p)]
     started = parse_iso(project.data.get("started_on"))
     rules: list[dict[str, Any]] = [

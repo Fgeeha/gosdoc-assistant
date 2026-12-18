@@ -1,0 +1,44 @@
+name: Форма реализации цикла быстрых улучшений
+order: 13  # пункт перечня документов в ТЗ
+stage: Внедрение
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: xlsx
+numbered: false
+heading: РЕАЛИЗАЦИЯ ЦИКЛА
+title: быстрых улучшений № {cycle}
+fields:
+  - {key: cycle, label: Номер цикла улучшений, type: choice, options: ["1", "2", "3"], required: true}
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: period, label: Период проведения, required: true}
+  - key: actions
+    label: Мероприятия
+    type: table
+    required: true
+    columns:
+      - {key: problem, label: Проблема, width: 3, format: text}
+      - {key: cause, label: Коренная причина, width: 3, format: text}
+      - {key: action, label: Мероприятие, width: 3, format: text}
+      - {key: person, label: Ответственный, width: 2, format: people}
+      - {key: term, label: Срок}
+      - {key: result, label: Результат, width: 3, format: text}
+  - key: metrics
+    label: Показатели цикла
+    type: table
+    required: true
+    columns:
+      - {key: name, label: Показатель, width: 3, format: text}
+      - {key: unit, label: Ед. изм.}
+      - {key: before, label: Было, type: number}
+      - {key: target, label: Цель, type: number}
+      - {key: after, label: Стало, type: number}
+      - {key: percent, label: "Изменение, %", type: number, formula: "(after - before) / before * 100"}
+layout: [enterprise, flow, period, actions, metrics, summary]
+blocks:
+  - key: summary
+    label: Итоги цикла
+    prompt: один-два абзаца — что сделано и как изменились показатели; что не завершено — по столбцу «Результат»
+    skeleton: ["[уточнить: итоги цикла улучшений]"]
+checklist:
+  - {id: causes, text: "Для проблем указаны коренные причины, а не симптомы"}
+  - {id: results, text: "По каждому мероприятию указан результат"}

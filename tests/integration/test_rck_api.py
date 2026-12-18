@@ -141,7 +141,7 @@ def test_access(rck: TestClient, make_user: MakeUser) -> None:
         login(c, other.login)
         assert c.get("/api/rck/projects").json() == []
         assert c.get(url).status_code == c.get(project_url).status_code == 404
-        assert c.get(f"{url}/docx").status_code == 404
+        assert c.get(f"{url}/file").status_code == 404
 
     login(c, make_user(roles=["manager"], org_id=org, department="РЦК").login)
     assert [p["id"] for p in c.get("/api/rck/projects").json()] == [doc["project_id"]]
@@ -199,7 +199,7 @@ def test_document_lifecycle(rck: TestClient, make_user: MakeUser, prompts: list[
     assert c.put(url, json=edit).json()["versions"][-1]["version"] == 2  # без изменений
     assert c.put(url, json={**edit, "fields": {"нет": "x"}}).status_code == 422
 
-    text = docx_text(c.get(f"{url}/docx").content)
+    text = docx_text(c.get(f"{url}/file").content)
     assert "АКТ" in text and "2. Обучение рабочей группы" in text
     conclusion = docx_text(c.get(f"{url}/conclusion").content)
     for part in (
@@ -233,11 +233,11 @@ def test_document_lifecycle(rck: TestClient, make_user: MakeUser, prompts: list[
     login(c, pm.login)
     assert c.put(url, json=edit).status_code == 409
     # Правка карточки проекта не меняет утверждённый документ и заключение.
-    before = [docx_text(c.get(f"{url}/{f}").content) for f in ("docx", "conclusion")]
+    before = [docx_text(c.get(f"{url}/{f}").content) for f in ("file", "conclusion")]
     renamed = {**PROJECT, "name": "Другой проект", "enterprise": "АО «Другое»"}
     assert c.put(project_url, json=renamed).status_code == 200
     assert "ООО «Завод»" in before[0]
-    assert before == [docx_text(c.get(f"{url}/{f}").content) for f in ("docx", "conclusion")]
+    assert before == [docx_text(c.get(f"{url}/{f}").content) for f in ("file", "conclusion")]
 
 
 def test_failed_model_keeps_written_text(
@@ -335,7 +335,7 @@ def test_empty_fields_come_from_earlier_document(
     assert doc["inherited"]["enterprise"] == "Акт начала мероприятий"
     c.post(f"{order}/draft")
     assert "АО «Новое»" in prompts[-1] and "ООО «Завод»" not in prompts[-1]
-    assert "АО «Новое»" in docx_text(c.get(f"{order}/docx").content)
+    assert "АО «Новое»" in docx_text(c.get(f"{order}/file").content)
 
     # Участники и председатель одного совещания в другие документы не переходят.
     walk = c.get(create("protocol_walk")).json()
@@ -367,6 +367,78 @@ def test_entered_text_is_tidied_on_save(rck: TestClient, make_user: MakeUser) ->
         "notes": "как есть",
     }
     assert doc["body"]["orders"] == ["Обучить смену."] and len(doc["versions"]) == 1
+
+
+def test_tables_are_shared_between_documents(
+    rck: TestClient, make_user: MakeUser, answers: dict[str, object], prompts: list[str]
+) -> None:
+    c = rck
+    login(c, make_user(roles=["rck_pm"], org_id=next(ORGS)).login)
+    first = new_document(c, "final_deck")  # презентация создана раньше форм с данными
+    project = f"/api/rck/projects/{first['project_id']}"
+    deck = f"/api/rck/documents/{first['id']}"
+
+    def fill(doc_type: str, **fields: object) -> dict:  # type: ignore[type-arg]
+        doc = c.post(f"{project}/documents", json={"type": doc_type}).json()
+        r = c.put(f"/api/rck/documents/{doc['id']}", json={"fields": fields, "body": None})
+        assert r.status_code == 200, r.text
+        return r.json()  # type: ignore[no-any-return]
+
+    rows = [{"name": "выработка", "unit": "шт.", "before": "10", "target": "12", "after": "13"}]
+    numbers = fill("project_numbers", metrics=rows)
+    assert numbers["values"]["metrics"][0]["percent"] == "30"
+    assert numbers["fields"]["metrics"][0]["name"] == "Выработка"
+    saving = {"name": "Брак", "unit": "шт.", "before": "50", "after": "30", "volume": "1000"}
+    effect = fill("economic_effect", savings=[saving], costs=[{"name": "Доска", "amount": "5000"}])
+    assert effect["values"]["net"] == "15\u00a0000"
+
+    doc = c.get(deck).json()
+    assert doc["values"]["metrics"][0]["after"] == "13" and doc["values"]["effect"] == "15\u00a0000"
+    assert doc["inherited"]["economic_effect.net"] == "Фактический экономический эффект"
+    answers["draft"] = {"blocks": {"goal": ["Эффект 15 000 руб."], "plans": ["Стандарт."]}}
+    c.post(f"{deck}/draft")
+    assert "Изменение, %: 30" in prompts[-1]
+    assert c.get(deck).json()["review"]["facts"] == []
+    r = c.get(f"{deck}/file")
+    assert r.status_code == 200 and "presentationml" in r.headers["content-type"]
+
+    # Новый незаполненный документ не подменяет заполненный, неполный расчёт не передаётся.
+    c.post(f"{project}/documents", json={"type": "project_numbers"})
+    assert c.get(deck).json()["values"]["metrics"][0]["after"] == "13"
+    costs = [{"name": "Доска", "amount": "5000"}, {"name": "Станок"}]
+    assert "net" not in fill("economic_effect", savings=[saving], costs=costs)["values"]
+    assert "Чистый эффект за первый год, руб." in c.get(deck).json()["review"]["missing"]
+
+    # Презентация цикла берёт данные только из формы того же цикла.
+    action = {"problem": "Поиск", "cause": "Нет мест", "action": "5С", "person": "иванов и.и."}
+    fill("cycle_form", cycle="1", period="Январь", actions=[action])
+    fill("cycle_form", cycle="2", period="Февраль")
+    assert fill("cycle_deck")["values"].get("period") is None
+    report = fill("cycle_deck", cycle="1")
+    assert report["values"]["period"] == "Январь"
+    assert report["values"]["actions"][0]["person"] == "Иванов И.И."
+    cycles = [d["cycle"] for d in c.get(project).json()["documents"] if d["type"] == "cycle_form"]
+    assert cycles == ["1", "2"]
+
+
+def test_form_without_text(rck: TestClient, make_user: MakeUser) -> None:
+    c, org = rck, next(ORGS)
+    pm = make_user(roles=["rck_pm"], org_id=org, department="РЦК")
+    manager = make_user(roles=["manager"], org_id=org, department="РЦК")
+    login(c, pm.login)
+    url = f"/api/rck/documents/{new_document(c, 'attendance')['id']}"
+    assert c.post(f"{url}/draft").status_code == 400  # модели писать нечего
+    people = [{"name": "петров пётр", "position": "слесарь", "unit": "цех 1"}]
+    fields = {"topic": "5С", "place": "Класс", "hours": "8", "people": people}
+    bad = {"fields": {**fields, "hours": "восемь"}, "body": {}}
+    assert "не число" in c.put(url, json=bad).json()["detail"]
+    doc = c.put(url, json={"date": "2026-12-17", "fields": fields, "body": {}}).json()
+    assert len(doc["versions"]) == 1 and doc["review"]["missing"] == []
+    table = Document(io.BytesIO(c.get(f"{url}/file").content)).tables[0]
+    assert [x.text for x in table.rows[1].cells] == ["1", "Петров Пётр", "Слесарь", "Цех 1", ""]
+    assert c.get(f"{url}/conclusion").status_code == 200
+    login(c, manager.login)
+    assert c.post(f"{url}/approve", json={"digest": doc["digest"]}).status_code == 200
 
 
 def test_edit_during_generation_wins(
@@ -459,7 +531,7 @@ def test_form_template(rck: TestClient, make_user: MakeUser) -> None:
     assert c.get("/api/rck/templates").status_code == 403
     url = f"/api/rck/documents/{new_document(c)['id']}"
     c.post(f"{url}/draft")
-    text = docx_text(c.get(f"{url}/docx").content)
+    text = docx_text(c.get(f"{url}/file").content)
     assert text == "БЛАНК ООО «Завод» № _____: Картирование потока; Обучение рабочей группы; "
 
     login(c, admin.login)

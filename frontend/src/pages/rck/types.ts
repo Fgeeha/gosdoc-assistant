@@ -30,6 +30,8 @@ export interface DocumentRow {
   date: string | null;
   status: "draft" | "approved";
   version: number | null;
+  /** Номер цикла улучшений, если документ относится к циклу. */
+  cycle: string | null;
   gaps: number;
 }
 
@@ -37,12 +39,41 @@ export interface ProjectDetail extends Project {
   documents: DocumentRow[];
 }
 
+export type Row = Record<string, string>;
+
+export interface Column {
+  key: string;
+  label: string;
+  type: "text" | "number" | "blank";
+  required: boolean;
+  formula: string | null;
+  width: number;
+}
+
+export interface Field {
+  key: string;
+  label: string;
+  type: "text" | "date" | "list" | "number" | "choice" | "table";
+  required: boolean;
+  source_key: string | null;
+  options: string[];
+  columns: Column[];
+}
+
+export type Value = string | string[] | Row[];
+
 export interface DocType {
   id: string;
   name: string;
+  /** Номер пункта в перечне документов проекта. */
+  order: number;
+  output: "docx" | "xlsx" | "pptx" | "map";
+  /** Есть регистрационный номер. */
+  numbered: boolean;
+  results: { key: string; label: string }[];
   stage: string;
   source: string | null;
-  fields: { key: string; label: string; type: "text" | "date" | "list"; required: boolean; source_key: string | null }[];
+  fields: Field[];
   blocks: { key: string; label: string; numbered: boolean }[];
   checklist: { id: string; text: string; source: string | null }[];
 }
@@ -74,8 +105,8 @@ export interface RckDocument {
   verified: boolean;
   number: string;
   date: string | null;
-  fields: Record<string, string | string[]>;
-  values: Record<string, string | string[]>;
+  fields: Record<string, Value>;
+  values: Record<string, Value>;
   /** Поле карточки → более ранний документ, из которого взято значение. */
   inherited: Record<string, string>;
   status: "draft" | "approved";
@@ -98,3 +129,5 @@ export interface RckDocument {
 
 /** Список в форме — по одному пункту в строке. */
 export const toLines = (s?: string) => (s ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
+
+export const asRows = (v?: Value): Row[] => (Array.isArray(v) ? v.filter((x): x is Row => typeof x === "object") : []);

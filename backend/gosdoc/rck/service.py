@@ -24,19 +24,19 @@ from gosdoc.core.llm import LLMClient
 from gosdoc.docs_check.checker import CHARS_PER_TOKEN, current_chunks, quote_in, within_budget
 from gosdoc.docs_check.npa import PgTextIndex, act_label
 from gosdoc.docs_check.npa_refs import MATERIAL_KINDS
-from gosdoc.rck.checks import (
-    Line,
+from gosdoc.rck.checks import Line, compose, digest, evidence
+from gosdoc.rck.models import RckDocument, RckDocumentVersion, RckProject
+from gosdoc.rck.registry import CYCLE, NOTES, Form, forms, prompts
+from gosdoc.rck.values import (
     Value,
-    compose,
-    digest,
-    evidence,
+    as_lines,
+    as_rows,
+    flat,
     human,
     is_empty,
     plain,
     resolve_fields,
 )
-from gosdoc.rck.models import RckDocument, RckDocumentVersion, RckProject
-from gosdoc.rck.registry import NOTES, Form, forms, prompts
 
 log = logging.getLogger(__name__)
 DRAFT_JOB = "rck_draft"
@@ -135,17 +135,32 @@ def confirmed_sources(raw: Any, materials: list[Material]) -> tuple[list[dict[st
     return found, dropped
 
 
-def _facts(form: Form, values: dict[str, Value]) -> str:
-    lines = []
+def _facts(form: Form, values: dict[str, Value], limit: int) -> str:
+    """Поля и показатели — всегда, строки таблиц — пока не исчерпан limit символов."""
+    lines, tables = [], []
     for f in form.fields:
         value = values.get(f.key)
+        if rows := as_rows(value):
+            tables.append((f, rows))
+            continue
         if value is None:
             text = "нет данных"
         elif isinstance(value, list):
-            text = "; ".join(value)
+            text = "; ".join(as_lines(value))
         else:
             text = human(value, f.type)
         lines.append(f"- {f.label}: {text}")
+    lines += [f"- {r.label} (расчёт): {values[r.key]}" for r in form.results if r.key in values]
+    left = limit - sum(map(len, lines))
+    for f, rows in tables:
+        share, shown = left // len(tables), []
+        for n, row in enumerate(rows, 1):
+            shown.append(f"  {n}. {flat(row, f.columns)}")
+            share -= len(shown[-1])
+            if share < 0 and n < len(rows):
+                shown[-1] = f"  (показаны строки: {n - 1} из {len(rows)})"
+                break
+        lines += [f"- {f.label}:", *shown]
     return "\n".join(lines)
 
 
@@ -159,7 +174,8 @@ def draft(
         llm,
         prompt,
         name=form.name,
-        facts=_facts(form, values),
+        # Длинные таблицы не должны вытеснить из контекста задание.
+        facts=_facts(form, values, llm.s.llm_max_context * CHARS_PER_TOKEN // 3),
         notes=context[: llm.s.llm_max_context * CHARS_PER_TOKEN // 4] or "—",
         materials=listing or "не загружены",
         blocks="\n".join(f"- {b.key}: {b.prompt}" for b in form.blocks),
@@ -205,23 +221,50 @@ def check_items(llm: LLMClient, form: Form, lines: list[Line], limit: int) -> li
 # --- Задачи -----------------------------------------------------------------------
 
 
+def _has_data(form: Form, fields: dict[str, Any]) -> bool:
+    """В документ что-то ввели, кроме строк-заготовок, полей карточки и номера цикла."""
+    return any(
+        not is_empty(value := fields.get(f.key)) and value != f.rows
+        for f in form.fields
+        if f.key != CYCLE and f.key != f.source_key
+    )
+
+
 def with_earlier(
     db: Session, project: RckProject, doc: RckDocument
 ) -> tuple[RckProject, dict[str, str]]:
-    """Карточка, дополненная введённым в более ранних документах, и откуда взято: ключ → документ.
+    """Карточка, дополненная введённым в других документах, и откуда взято: ключ → документ.
 
-    Переходят только одноимённые поля: состав одного совещания — не рабочая группа проекта.
+    Поля карточки берутся из более ранних документов и только одноимённые: состав одного
+    совещания — не рабочая группа проекта. Таблицы и показатели («форма.поле») — из последнего
+    заполненного документа этого вида, когда бы он ни был создан. Все значения — из одного
+    документа: потребность одной карты и время протекания другой вместе не имеют смысла.
+    Циклы улучшений не смешиваются.
     """
     found: dict[str, Any] = {}
     origin: dict[str, str] = {}
-    earlier = select(RckDocument).where(
-        RckDocument.project_id == project.id, RckDocument.id < doc.id
+    linked: dict[str, tuple[str, dict[str, Any]]] = {}  # вид документа → название и значения
+    wanted = {f.source_key for f in forms()[doc.type].fields if f.source_key}
+    others = select(RckDocument).where(
+        RckDocument.project_id == project.id, RckDocument.id != doc.id
     )
-    for other in db.scalars(earlier.order_by(RckDocument.id)):
+    for other in db.scalars(others.order_by(RckDocument.id)):
         form = forms()[other.type]
         for f in form.fields:
-            if f.key == f.source_key and not is_empty(value := other.fields.get(f.key)):
+            own = f.key == f.source_key and (doc.id is None or other.id < doc.id)
+            if own and not is_empty(value := other.fields.get(f.key)):
                 found[f.key], origin[f.key] = value, form.name
+        if not any(w.startswith(f"{other.type}.") for w in wanted):
+            continue
+        both = any(f.key == CYCLE for f in forms()[doc.type].fields)
+        if both and other.fields.get(CYCLE) != (doc.fields or {}).get(CYCLE, ""):
+            continue
+        if _has_data(form, other.fields):
+            linked[other.type] = form.name, resolve_fields(form, project, other.fields)
+    for kind, (name, values) in linked.items():
+        for key, value in values.items():
+            if (link := f"{kind}.{key}") in wanted:
+                found[link], origin[link] = value, name
     card = {k: found.pop(k, getattr(project, k)) for k in ("enterprise", "flow")}
     return RckProject(name=project.name, data={**project.data, **found}, **card), origin
 

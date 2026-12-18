@@ -8,7 +8,8 @@ import ProjectForm from "./ProjectForm";
 import type { DocType, DocumentRow, ProjectDetail, RckDocument } from "./types";
 
 // Порядок этапов; незнакомый этап встаёт в конец.
-const STAGES = ["Старт", "Диагностика", "Внедрение"];
+const STAGES = ["Старт", "Диагностика", "Внедрение", "Завершение"];
+const FORMAT: Record<DocType["output"], string> = { docx: "Word", xlsx: "Excel", pptx: "PowerPoint", map: "PowerPoint" };
 const order = (stage: string) => (STAGES.includes(stage) ? STAGES.indexOf(stage) : STAGES.length);
 
 export default function ProjectPage() {
@@ -41,7 +42,9 @@ export default function ProjectPage() {
     return (
       <div key={type.id}>
         <Flex justify="space-between" align="center" gap={12} wrap>
-          <Typography.Text strong>{type.name}</Typography.Text>
+          <Typography.Text strong>
+            {type.order}. {type.name} <Tag>{FORMAT[type.output]}</Tag>
+          </Typography.Text>
           {project.can_edit && (
             <Button size="small" icon={<PlusOutlined />} loading={creating === type.id} onClick={() => create(type.id)}>
               {rows.length ? "Ещё один" : "Создать"}
@@ -62,7 +65,7 @@ export default function ProjectPage() {
                 title: "Документ",
                 render: (_, d) => (
                   <Link to={`/rck/documents/${d.id}`}>
-                    № {d.number || "без номера"}
+                    {d.cycle ? `Цикл № ${d.cycle}` : type.numbered ? `№ ${d.number || "без номера"}` : "Документ"}
                     {d.date ? ` от ${dayjs(d.date).format("DD.MM.YYYY")}` : ""}
                   </Link>
                 ),

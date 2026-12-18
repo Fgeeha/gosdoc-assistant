@@ -1,0 +1,35 @@
+name: О проекте в цифрах
+order: 7  # пункт перечня документов в ТЗ
+stage: Завершение
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: xlsx
+numbered: false
+heading: О ПРОЕКТЕ
+title: в цифрах
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - key: metrics
+    label: Показатели проекта
+    type: table
+    required: true
+    columns:
+      - {key: name, label: Показатель, width: 3, format: text}
+      - {key: unit, label: Ед. изм.}
+      - {key: before, label: Было, type: number}
+      - {key: target, label: Цель, type: number}
+      - {key: after, label: Стало, type: number}
+      - {key: diff, label: Изменение, type: number, formula: "after - before"}
+      - {key: percent, label: "Изменение, %", type: number, formula: "(after - before) / before * 100"}
+    rows:
+      - {name: Время протекания процесса, unit: мин}
+      - {name: Незавершённое производство, unit: шт.}
+      - {name: Выработка, unit: шт./чел.}
+layout: [enterprise, flow, metrics, summary]
+blocks:
+  - key: summary
+    label: Вывод
+    prompt: один абзац — какие показатели изменились и достигнуты ли цели; только числа из таблицы
+    skeleton: ["[уточнить: вывод по показателям]"]
+checklist:
+  - {id: reached, text: "Сказано, достигнуты ли целевые значения показателей"}

@@ -1,0 +1,37 @@
+name: Протокол выполненных мероприятий
+order: 20  # пункт перечня документов в ТЗ
+stage: Завершение
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: docx
+numbered: true
+heading: ПРОТОКОЛ
+title: выполненных мероприятий
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - key: measures
+    label: Выполненные мероприятия
+    type: table
+    required: true
+    columns:
+      - {key: name, label: Мероприятие, width: 4, format: text}
+      - {key: person, label: Ответственный, width: 2, format: people}
+      - {key: plan, label: Срок по плану, width: 2}
+      - {key: fact, label: Выполнено, width: 2}
+      - {key: result, label: Результат, width: 4, format: text}
+  - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name, format: person}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name, format: person}
+layout: [enterprise, flow, measures, summary]
+blocks:
+  - key: summary
+    label: Вывод
+    prompt: один-два абзаца — что выполнено, что выполнено с отклонением от срока и каков общий результат; только по таблице
+    skeleton: ["[уточнить: вывод о выполнении мероприятий]"]
+signers:
+  - {position: head_position, name: head_name}
+  - {position: pm_position, name: pm_name}
+checklist:
+  - {id: results, text: "По каждому мероприятию указан результат"}
+  - {id: dates, text: "Указаны плановые и фактические сроки"}

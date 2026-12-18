@@ -34,7 +34,8 @@ export default function TemplatesCard() {
     <Card title="Бланки документов РЦК (DOCX-шаблоны)">
       <Typography.Paragraph type="secondary" style={{ maxWidth: 760 }}>
         Без бланка документ собирается во встроенном оформлении. Текстовые разделы и списки — это перечни абзацев:
-        выводите их циклом, например {"{% for p in works %}{{ p }}{% endfor %}"}.
+        выводите их циклом, например {"{% for p in works %}{{ p }}{% endfor %}"}. Таблицы — перечни строк:{" "}
+        {"{% for r in measures %}{{ r.name }}{% endfor %}"}. Формы Excel и презентации свой бланк пока не поддерживают.
       </Typography.Paragraph>
       <List
         size="small"

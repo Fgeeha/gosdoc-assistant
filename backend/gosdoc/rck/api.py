@@ -23,9 +23,9 @@ from gosdoc.docs_check.npa_refs import MATERIAL_KINDS
 from gosdoc.letters.gost import blank_variables
 from gosdoc.letters.service import DOCX_MIME
 from gosdoc.rck import render, service
-from gosdoc.rck.checks import Review, digest, parse_iso, resolve_fields, review
+from gosdoc.rck.checks import Review, digest, review
 from gosdoc.rck.models import RckDocument, RckDocumentVersion, RckProject
-from gosdoc.rck.registry import NOTES, Form, forms
+from gosdoc.rck.registry import CYCLE, NOTES, Form, forms
 from gosdoc.rck.schemas import (
     ApproveIn,
     DocumentCreate,
@@ -40,7 +40,8 @@ from gosdoc.rck.schemas import (
     TemplateOut,
     VersionOut,
 )
-from gosdoc.rck.tidy import tidy
+from gosdoc.rck.tidy import tidy, tidy_field
+from gosdoc.rck.values import input_error, resolve_fields
 
 log = logging.getLogger(__name__)
 # Больше лимита времени задачи в workers/actors.py: дольше живёт только потерянная.
@@ -178,6 +179,7 @@ def _project_detail(db: Session, user: User, project: RckProject) -> ProjectDeta
                 date=doc.date,
                 status=doc.status,
                 version=version.version if version else None,
+                cycle=doc.fields.get(CYCLE) or None,
                 gaps=len(r.missing) + len(r.placeholders) + len(r.facts),
             )
         )
@@ -330,7 +332,7 @@ def create_document(
             project_id=project.id,
             type=body.type,
             number="",
-            fields={},
+            fields={f.key: f.rows for f in forms()[body.type].fields if f.rows},
             status="draft",
             is_draft=True,
             created_by=user.id,
@@ -361,14 +363,11 @@ def _check_input(form: Form, body: DocumentUpdate) -> None:
     fields = {f.key: f for f in form.fields}
     if unknown := set(body.fields) - set(fields) - {NOTES}:
         raise HTTPException(422, f"Неизвестные поля: {', '.join(sorted(unknown))}")
+    if not isinstance(body.fields.get(NOTES, ""), str):
+        raise HTTPException(422, "Исходные сведения для модели: неверный тип")
     for key, value in body.fields.items():
-        kind = fields[key].type if key in fields else "text"
-        if isinstance(value, list) != (kind == "list"):
-            raise HTTPException(
-                422, f"Поле «{fields[key].label if key in fields else key}»: неверный тип"
-            )
-        if kind == "date" and value and parse_iso(value) is None:
-            raise HTTPException(422, f"Поле «{fields[key].label}»: неверная дата")
+        if key in fields and (error := input_error(fields[key], value)):
+            raise HTTPException(422, f"Поле «{fields[key].label}»: {error}")
     if body.body is not None and (extra := set(body.body) - {b.key for b in form.blocks}):
         raise HTTPException(422, f"Неизвестные блоки: {', '.join(sorted(extra))}")
 
@@ -385,8 +384,8 @@ def update_document(
     doc, project = _editable(db, user, document_id)
     _check_input(forms()[doc.type], body)
     last = service.last_version(db, doc.id)
-    kinds = {f.key: f.format for f in forms()[doc.type].fields if f.type != "date"}
-    fields = {k: tidy(v, kinds[k]) if k in kinds else v for k, v in body.fields.items()}
+    known = {f.key: f for f in forms()[doc.type].fields}
+    fields = {k: tidy_field(known[k], v) if k in known else v for k, v in body.fields.items()}
     if (doc.number, doc.date, doc.fields) != (body.number, body.date, fields):
         doc.number, doc.date, doc.fields = body.number, body.date, fields
     if body.body is not None:  # текст модели, который человек не менял, остаётся как есть
@@ -455,6 +454,8 @@ def make_draft(
 ) -> dict[str, int]:
     """Текст готовит модель в воркере; результат — новая версия документа."""
     doc, _ = _editable(db, user, document_id)
+    if not forms()[doc.type].blocks:
+        raise HTTPException(400, "В этой форме нет текста для модели: заполните поля")
     return _queue(db, request, user, enqueue, doc, service.DRAFT_JOB)
 
 
@@ -472,10 +473,17 @@ def make_check(
     return _queue(db, request, user, enqueue, doc, service.CHECK_JOB)
 
 
-def _docx(name: str, data: bytes) -> Response:
+MIME = {
+    "docx": DOCX_MIME,
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+
+
+def _file(name: str, data: bytes) -> Response:
     return Response(
         data,
-        media_type=DOCX_MIME,
+        media_type=MIME[name.rsplit(".", 1)[-1]],
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"},
     )
 
@@ -492,8 +500,8 @@ def _written_version(db: Session, doc: RckDocument) -> RckDocumentVersion:
     return version
 
 
-@router.get("/documents/{document_id}/docx")
-def document_docx(
+@router.get("/documents/{document_id}/file")
+def document_file(
     document_id: int,
     request: Request,
     db: Session = Depends(get_db, scope="function"),
@@ -519,9 +527,9 @@ def document_docx(
         storage.get(template.storage_key) if template else None,
     )
     audit_request(
-        db, request, user, "rck.docx_created", object_type="rck_document", object_id=doc.id
+        db, request, user, "rck.file_created", object_type="rck_document", object_id=doc.id
     )
-    return _docx(f"{form.name} v{version.version}.docx", data)
+    return _file(f"{form.name} v{version.version}.{form.extension()}", data)
 
 
 @router.get("/documents/{document_id}/conclusion")
@@ -550,7 +558,7 @@ def document_conclusion(
     audit_request(
         db, request, user, "rck.conclusion_created", object_type="rck_document", object_id=doc.id
     )
-    return _docx(f"Заключение — {form.name} v{version.version}.docx", data)
+    return _file(f"Заключение — {form.name} v{version.version}.docx", data)
 
 
 @router.post("/documents/{document_id}/approve", response_model=DocumentDetail)
@@ -620,6 +628,8 @@ def list_templates(
     files = OrgRepository(StoredFile, db, admin.organization_id)
     out = []
     for doc_type, form in forms().items():
+        if form.output != "docx":
+            continue
         f = files.get(ids[doc_type]) if doc_type in ids else None
         out.append(
             TemplateOut(
@@ -642,6 +652,8 @@ def set_template(
     storage: FileStorage = Depends(get_storage),
 ) -> None:
     form = _form(doc_type)
+    if form.output != "docx":
+        raise HTTPException(400, "Свой бланк можно загрузить только для документа Word")
     f = readable_file(db, admin, body.file_id)
     if not f.original_name.lower().endswith(".docx"):
         raise HTTPException(400, "Бланк загружается в формате DOCX")
@@ -651,8 +663,8 @@ def set_template(
         raise HTTPException(400, f"Бланк не читается: {type(e).__name__}") from e
     if unknown := variables - render.template_vars(form):
         raise HTTPException(400, f"Неизвестные переменные бланка: {', '.join(sorted(unknown))}")
-    if not variables & {b.key for b in form.blocks}:
-        raise HTTPException(400, "В бланке нет ни одного блока текста формы")
+    if not variables & ({b.key for b in form.blocks} or {f.key for f in form.fields}):
+        raise HTTPException(400, "В бланке нет ни одного раздела формы")
     f.contains_pdn, f.expires_at = False, None  # бланк хранится бессрочно
     _set_template(db, admin, doc_type, f.id)
     audit_request(

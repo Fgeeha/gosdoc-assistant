@@ -1,0 +1,28 @@
+name: Лист присутствия на обучении
+order: 17  # пункт перечня документов в ТЗ
+stage: Внедрение
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: docx
+numbered: false
+heading: ЛИСТ
+title: присутствия на обучении
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: topic, label: Тема обучения, required: true}
+  - {key: place, label: Место проведения, required: true}
+  - {key: hours, label: "Продолжительность, ч", type: number, required: true}
+  - key: people
+    label: Участники
+    type: table
+    required: true
+    columns:
+      - {key: name, label: ФИО, width: 4, format: person}
+      - {key: position, label: Должность, width: 3, format: text}
+      - {key: unit, label: Подразделение, width: 3, format: text}
+      - {key: sign, label: Подпись, type: blank, width: 2}
+  - {key: trainer_position, label: Должность преподавателя, required: true, from: pm_position}
+  - {key: trainer_name, label: Преподаватель (И.О. Фамилия), required: true, from: pm_name, format: person}
+layout: [enterprise, topic, place, hours, people]
+signers:
+  - {position: trainer_position, name: trainer_name}
+checklist: []

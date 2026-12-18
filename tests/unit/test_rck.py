@@ -9,12 +9,13 @@ import pytest
 from docx import Document
 from gosdoc.core.config import Settings
 from gosdoc.core.llm import LLMClient
-from gosdoc.rck.checks import Line, resolve_fields, review, unconfirmed_facts
+from gosdoc.rck.checks import Line, review, unconfirmed_facts
 from gosdoc.rck.models import RckDocument, RckProject
 from gosdoc.rck.registry import Form, forms
 from gosdoc.rck.render import gaps, recommendations, render_document
 from gosdoc.rck.service import Material, check_items, confirmed_sources, draft
 from gosdoc.rck.tidy import tidy
+from gosdoc.rck.values import resolve_fields
 from pydantic import ValidationError
 
 KNOWN = "Иванов Иван Иванович, директор; начало 17.12.2026; выработка 1 200 шт., брак 12,5 %"
@@ -49,15 +50,9 @@ def model(answer: object) -> LLMClient:
     return LLMClient(Settings(), transport=transport)
 
 
-def test_six_forms_are_valid_and_marked_unverified() -> None:
-    assert set(forms()) == {
-        "start_act",
-        "order_responsible",
-        "order_infocenter",
-        "protocol_flow",
-        "protocol_meeting",
-        "protocol_walk",
-    }
+def test_forms_cover_the_whole_list() -> None:
+    # Пункт 9 перечня — самопроверка по чек-листам: она есть у каждого документа.
+    assert [f.order for f in forms().values()] == [n for n in range(1, 21) if n != 9]
     # Методики не получены: ссылаться на их пункты формы пока не могут.
     assert all(f.source is None for f in forms().values())
     assert all(i.source is None for f in forms().values() for i in f.checklist)
@@ -190,6 +185,8 @@ def test_document_docx_contains_fields_blocks_and_signers() -> None:
         ("people", "петров п.п. начальник цеха", "Петров П.П. начальник цеха"),
         ("people", "петрович за остальное", "Петрович за остальное"),
         ("people", "начальник цеха, петров п.п.", "Начальник цеха, Петров П.П."),
+        ("people", "начальник цеха", "Начальник цеха"),
+        ("people", "ооо «монтаж»", "ООО «Монтаж»"),
         ("people", "ОТК, проверка", "ОТК, проверка"),
         ("people", "группа 1, user 1", "Группа 1, user 1"),
         ("enterprise", "ооо «завод прогресс»", "ООО «Завод прогресс»"),
