@@ -1,0 +1,47 @@
+name: Общая презентация о внедрённых улучшениях
+order: 15  # пункт перечня документов в ТЗ
+stage: Завершение
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: pptx
+numbered: false
+heading: ИТОГИ ПРОЕКТА
+title: Внедрённые улучшения
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - key: metrics
+    label: Показатели проекта
+    type: table
+    required: true
+    from: project_numbers.metrics
+    columns:
+      - {key: name, label: Показатель, width: 3, format: text}
+      - {key: unit, label: Ед. изм.}
+      - {key: before, label: Было, type: number}
+      - {key: target, label: Цель, type: number}
+      - {key: after, label: Стало, type: number}
+      - {key: percent, label: "Изменение, %", type: number, formula: "(after - before) / before * 100"}
+  - key: improvements
+    label: Внедрённые улучшения
+    type: table
+    required: true
+    from: measures_protocol.measures
+    columns:
+      - {key: name, label: Улучшение, width: 4, format: text}
+      - {key: result, label: Результат, width: 4, format: text}
+  - {key: effect, label: "Чистый эффект за первый год, руб.", type: number, required: true, from: economic_effect.net}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name, format: person}
+layout: [goal, improvements, metrics, effect, plans]
+blocks:
+  - key: goal
+    label: О проекте
+    prompt: 2–4 коротких тезиса — цель проекта и что сделано, по входным данным
+    skeleton: ["[уточнить: цель и ход проекта]"]
+  - key: plans
+    label: Закрепление и тиражирование
+    prompt: 2–4 коротких тезиса — как закрепляются улучшения и куда тиражируются; только по входным данным
+    skeleton: ["[уточнить: закрепление и тиражирование]"]
+checklist:
+  - {id: effect, text: "Показаны изменения показателей и экономический эффект"}
+  - {id: plans, text: "Указано, как закрепляются улучшения"}

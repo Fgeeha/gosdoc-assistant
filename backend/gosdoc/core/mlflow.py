@@ -30,6 +30,7 @@ def collect_prompts(org_settings: Iterable[dict[str, Any]] = ()) -> list[PromptV
     from gosdoc.docs_check import revise
     from gosdoc.docs_check.checker import _prompt
     from gosdoc.letters.service import letter_types, system_prompt
+    from gosdoc.rck.registry import prompts as rck_prompts
     from gosdoc.tables.mapping import _PROMPT, PROMPT_VERSION
 
     out = [PromptVersion("tables", PROMPT_VERSION, _PROMPT)]
@@ -47,6 +48,10 @@ def collect_prompts(org_settings: Iterable[dict[str, Any]] = ()) -> list[PromptV
     out += revisions.values()
     p = _prompt()
     out.append(PromptVersion("docs_check", p["version"], p["system"] + "\n" + p["user"]))
+    out += [
+        PromptVersion("rck", r["version"], r["system"] + "\n" + r["user"])
+        for r in rck_prompts().values()
+    ]
     return out
 
 

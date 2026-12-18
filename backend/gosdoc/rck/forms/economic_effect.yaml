@@ -1,0 +1,50 @@
+name: Фактический экономический эффект
+order: 8  # пункт перечня документов в ТЗ
+stage: Завершение
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: xlsx
+numbered: false
+heading: ФАКТИЧЕСКИЙ
+title: экономический эффект проекта
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - key: savings
+    label: Источники эффекта
+    type: table
+    required: true
+    columns:
+      - {key: name, label: Источник эффекта, width: 3, format: text}
+      - {key: unit, label: Единица}
+      - {key: before, label: "Затраты на единицу до, руб.", type: number}
+      - {key: after, label: "Затраты на единицу после, руб.", type: number}
+      - {key: volume, label: Единиц за год, type: number}
+      - {key: saving, label: "Эффект за год, руб.", type: number, formula: "(before - after) * volume"}
+  - key: costs
+    label: Затраты на внедрение (если затрат не было — строка с нулём)
+    type: table
+    required: true
+    columns:
+      - {key: name, label: Статья затрат, width: 3, format: text}
+      - {key: amount, label: "Сумма, руб.", type: number}
+  - {key: confirmed, label: "Чем подтверждены данные (документы, отчёты)", required: true}
+  - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name, format: person}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name, format: person}
+results:
+  - {key: gross, label: "Эффект за год, руб.", formula: "sum(savings.saving)"}
+  - {key: spent, label: "Затраты на внедрение, руб.", formula: "sum(costs.amount)"}
+  - {key: net, label: "Чистый эффект за первый год, руб.", formula: "gross - spent"}
+  - {key: payback, label: "Срок окупаемости, мес.", formula: "spent / positive(gross) * 12"}
+layout: [enterprise, flow, savings, costs, results, confirmed, summary]
+blocks:
+  - key: summary
+    label: Вывод
+    prompt: один абзац — итоговый эффект и за счёт чего он получен; числа только из расчётных показателей и таблиц, свои расчёты не делать
+    skeleton: ["[уточнить: вывод по экономическому эффекту]"]
+signers:
+  - {position: head_position, name: head_name}
+  - {position: pm_position, name: pm_name}
+checklist:
+  - {id: confirmed, text: "Указано, какими документами подтверждены данные"}

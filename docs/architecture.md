@@ -21,7 +21,7 @@
    маппинг таблиц). В DOCX проверки автор примечаний — «ГосДок (черновик)», а
    отчёт начинается с предупреждения о черновике. Флаг с письма снимает только
    руководитель (роль `manager`), это действие попадает в аудит.
-5. **Модульный монолит.** Один backend-сервис с тремя доменными модулями и общим
+5. **Модульный монолит.** Один backend-сервис с четырьмя доменными модулями и общим
    ядром, плюс воркеры из того же кода. Микросервисы не нужны: одна команда,
    общая БД, нагрузка — десятки-сотни пользователей (ADR-0001).
 6. **Мультиарендность с первого дня.** `organization_id` во всех доменных
@@ -59,7 +59,7 @@ flowchart LR
 | Компонент | Роль | Dev (docker-compose) | Prod (Kubernetes) |
 |---|---|---|---|
 | `backend` | REST API, авторизация, аудит, черновик письма и подсказка маппинга (с вызовом модели), постановка задач | да | Deployment |
-| `workers` | OCR, проверка документов, PDF писем, пакетные таблицы, индексация НПА, очистка файлов | да | Deployment, группы очередей |
+| `workers` | OCR, проверка документов, подготовка и проверка документов РЦК, PDF писем, пакетные таблицы, индексация НПА, очистка файлов | да | Deployment, группы очередей |
 | `frontend` | SPA, отдаётся Nginx | nginx + статика (Vite dev server — `make run-frontend`) | Deployment (nginx + статика) |
 | PostgreSQL | основная БД, сессии нет — они в Redis | да | услуга платформы |
 | Redis | сессии | да | да |
@@ -80,12 +80,15 @@ Langflow и Jupyter Lab используются только для прото�
 ```
 backend/gosdoc/
 ├── core/          # config, db, repository, auth (local/ldap, сессии), audit, logging (маскирование ПДн),
-│                  # storage, files, text (извлечение текста, OCR), llm, queue, mlflow, health
+│                  # storage, files, text (извлечение текста, OCR), llm, queue, jobs (состояние задач), mlflow, health
 ├── docs_check/    # модуль 1 (этап 5): api, service, checker (ссылки + содержание), npa (база и индексация),
 │                  # npa_refs (извлечение ссылок), docx_review, prompts.yaml,
 │                  # revise (актуализация ИИ), revise_prompts.yaml
 ├── letters/       # модуль 2 (этап 4): api, service, gost (реквизиты, оформление), deadlines, style_check, prompts/*.yaml
 ├── tables/        # модуль 3 (этап 3): api, service, mapping (эвристики + LLM), spec, tableio, transforms, validators
+├── rck/           # модуль 4: api, service (черновик, чек-лист), checks (сверка фактов), values + calc (поля, таблицы, расчёты),
+│                  # render (DOCX, заключение), render_xlsx, render_pptx + slides (презентации, карты потока), tidy,
+│                  # registry + forms/*.yaml (виды документов), prompts.yaml
 ├── api/           # роутеры ядра: auth, admin, files, internal (служебный API для Airflow); deps — пользователь и роли
 ├── cli.py         # служебные команды: wait-deps, wait-migrations, init-storage, create-user, cleanup-files, reindex-npa
 └── main.py
@@ -235,6 +238,40 @@ flowchart LR
   в коде и в тестах.
 - Пакетная обработка: N файлов × один сохранённый маппинг → задача на файл.
 
+### 4.4 Модуль 4. Проекты РЦК
+
+Решение и ограничения — ADR-0014.
+
+1. Руководитель проекта (`rck_pm`) заполняет карточку: предприятие, поток,
+   даты, рабочая группа, подписанты, цели и исходные показатели.
+2. Вид документа описан в `rck/forms/*.yaml`: поля (и откуда взять их в
+   карточке или другом документе проекта), таблицы, расчётные показатели,
+   разделы текста, подписи, чек-лист и формат файла. Сейчас 19 видов: акты,
+   приказы, протоколы и листы присутствия (DOCX), матрица выбора потока,
+   показатели, экономический эффект, резервы и циклы улучшений (XLSX),
+   презентации и карты потока (PPTX). Расчёты выполняет `calc.py` по формулам из
+   формы; в XLSX они попадают формулами.
+3. Задача `rck_draft`: поиск фрагментов методик и заключений комиссий (полнотекст
+   PostgreSQL, до половины `LLM_MAX_CONTEXT`) → модель возвращает JSON с текстом
+   разделов и цитатами источников → код отбрасывает источники без дословной
+   цитаты и сохраняет новую версию. Раздел, которого модель не дала, остаётся
+   прежним, а в новом документе — заготовкой с пометкой `[уточнить: …]`. Если
+   документ или карточку за это время изменили, ответ модели не сохраняется.
+4. При каждом просмотре код заново определяет пробелы: пустые обязательные
+   поля, пометки «уточнить», числа, даты, обозначения и фамилии, которых нет во
+   входных данных.
+5. Задача `rck_check`: ответ модели по каждому пункту чек-листа; «да» без
+   цитаты, найденной в документе, превращается в «не подтверждено». Ответы
+   хранятся с отпечатком содержания и перестают действовать после правки текста,
+   полей или карточки проекта.
+6. Утверждает `manager`. С пустыми обязательными полями или пометками
+   «уточнить» утверждение отклоняется; неподтверждённые факты и невыполненные
+   пункты чек-листа только показываются. Отпечаток содержания сверяется и здесь:
+   утверждается ровно то, что было на экране. Карточка и бланк фиксируются в
+   версии, поэтому их правка утверждённый документ не меняет.
+7. Файл документа (для DOCX — на бланке организации, если он загружен) и заключение по формату
+   ТЗ собираются при скачивании.
+
 ## 5. Модель данных (PostgreSQL)
 
 Все доменные таблицы содержат `organization_id` (ADR-0006). НПА бывают общими
@@ -256,6 +293,8 @@ erDiagram
     letter_blanks ||--o{ letters : used_by
     letters ||--o{ letter_versions : has
     users ||--o{ table_mappings : owns
+    rck_projects ||--o{ rck_documents : has
+    rck_documents ||--o{ rck_document_versions : has
     users ||--o{ audit_log : acts
 ```
 
@@ -266,7 +305,7 @@ erDiagram
 | `files` | id, organization_id, owner_id, storage_key, original_name, mime, size, sha256, contains_pdn, created_at, expires_at | 2 |
 | `file_blobs` | storage_key, data bytea — только для бэкенда `postgres` | 2 |
 | `audit_log` | id, at, organization_id, user_id, ip, action, object_type, object_id, details jsonb (ПДн замаскированы) | 2 |
-| `jobs` | id, organization_id, kind (`docs_check`/`docs_revise`/`letter_pdf`/`table`), status, input_file_id, params jsonb, result jsonb, error, created_by, timestamps | 3 |
+| `jobs` | id, organization_id, kind (`docs_check`/`docs_revise`/`letter_pdf`/`table`/`rck_draft`/`rck_check`), status, input_file_id, params jsonb, result jsonb, error, created_by, timestamps | 3 |
 | `table_mappings` | id, organization_id, name, spec jsonb, target_template_file_id, owner_id, shared, timestamps | 3 |
 | `letter_blanks` | id, organization_id, name, template_file_id, fields jsonb, uploaded_by, active | 4 |
 | `letters` | id, organization_id, type, blank_id, incoming_file_id, outgoing_number, date, addressee, executor, deadline, status (`draft`/`approved`), is_draft, requisites jsonb, created_by, created_at | 4 |
@@ -278,6 +317,9 @@ erDiagram
 | `npa_change_log` | id, act_id, change (`added`/`new_edition`/`repealed`/`restored`/`reindexed`), details jsonb, user_id, at | 5 |
 | `check_reports` | id, organization_id, job_id, summary jsonb, result_docx_file_id, report_docx_file_id, is_draft, created_at | 5 |
 | `findings` | id, report_id, kind (`npa_ref`/`content`), severity, doc_fragment, npa_ref, npa_chunk_id, norm, quote, message, recommendation, user_verdict | 5 |
+| `rck_projects` | id, organization_id, name, enterprise, flow, data jsonb (ИНН, даты, подписанты, рабочая группа, цели, показатели), created_by, created_at | РЦК |
+| `rck_documents` | id, organization_id, project_id, type (имя формы), number, date, fields jsonb, status (`draft`/`approved`), is_draft, created_by, created_at | РЦК |
+| `rck_document_versions` | id, document_id, version, body jsonb (разделы текста), checks jsonb (ответы по чек-листу), meta jsonb (источники, `prompt_version`, `model_name`; после утверждения — снимок карточки и id бланка), author_id (null = LLM), created_at | РЦК |
 
 Таблицы создаются миграциями Alembic на том этапе, где появляется модуль.
 
@@ -305,9 +347,10 @@ erDiagram
 | Роль | Права |
 |---|---|
 | `user` | свои файлы, проверки, письма, таблицы; общие шаблоны маппинга — чтение |
-| `manager` | + просмотр работ своего подразделения, снятие флага «черновик» с писем |
+| `manager` | + просмотр работ своего подразделения, снятие флага «черновик» с писем и документов РЦК |
+| `rck_pm` | свои проекты РЦК и их документы |
 | `npa_admin` | загрузка и редактирование нормативной базы, запуск переиндексации |
-| `sys_admin` | пользователи, бланки писем, настройки организации, журнал аудита |
+| `sys_admin` | пользователи, бланки писем и форм РЦК, настройки организации, журнал аудита |
 
 - **Маскирование ПДн в логах:** форматтер `JsonFormatter` на корневом логгере (сообщение маскируется уже после подстановки аргументов), регулярные
   выражения для СНИЛС, ИНН, паспорта, телефонов, e-mail, номеров карт.
@@ -353,6 +396,11 @@ flowchart LR
 действующей. DAG `gosdoc_npa_update` повторяет незавершённые индексации, а по
 воскресеньям переиндексирует всю базу; очистка файлов с истёкшим сроком
 хранения — отдельный DAG `gosdoc_maintenance`.
+
+Методические рекомендации ФЦК и заключения сертификационных комиссий хранятся в
+той же базе (`kind` = `methodical` / `commission_report`), но вид, обозначение и
+название указываются при загрузке. В проверке документов они не участвуют и во
+внешние индексы не записываются: их использует только модуль РЦК.
 
 ## 8. Инфраструктура и CI/CD
 

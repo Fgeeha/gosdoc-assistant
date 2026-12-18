@@ -1,0 +1,31 @@
+name: Приказ о закреплении ответственности за ведение информационного центра
+order: 10  # пункт перечня документов в ТЗ
+stage: Внедрение
+source: null
+heading: ПРИКАЗ
+title: О закреплении ответственности за ведение информационного центра
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: place, label: Место размещения информационного центра, required: true}
+  - {key: responsible, label: "Ответственные (ФИО, должность, раздел или показатель)", type: list, required: true, format: people}
+  - {key: frequency, label: Периодичность обновления и совещаний, required: true}
+  - {key: control, label: "Контроль исполнения (ФИО, должность)", required: true, format: people}
+  - {key: head_position, label: Должность руководителя предприятия, required: true, from: head_position}
+  - {key: head_name, label: Руководитель предприятия (И.О. Фамилия), required: true, from: head_name, format: person}
+layout: [enterprise, preamble, place, responsible, frequency, orders, control]
+blocks:
+  - key: preamble
+    label: ""
+    prompt: один абзац — назначение информационного центра и цель приказа; завершается словом «ПРИКАЗЫВАЮ:»
+    skeleton: ["В целях визуального управления и своевременного решения проблем ПРИКАЗЫВАЮ:"]
+  - key: orders
+    label: Поручения
+    prompt: поручения по ведению информационного центра, по одному в абзаце — обновление данных, проведение совещаний, фиксация проблем
+    numbered: true
+    skeleton: ["Ответственным обеспечить актуальность закреплённых за ними разделов информационного центра."]
+signers:
+  - {position: head_position, name: head_name}
+checklist:
+  - {id: assigned, text: "За каждым ответственным закреплён раздел или показатель"}
+  - {id: frequency, text: "Указана периодичность обновления информации"}
+  - {id: control, text: "Указано, кто контролирует исполнение приказа"}

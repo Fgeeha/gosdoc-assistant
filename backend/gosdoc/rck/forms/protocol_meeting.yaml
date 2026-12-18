@@ -1,0 +1,30 @@
+name: Протокол совещания рабочей группы
+order: 18  # пункт перечня документов в ТЗ
+stage: Внедрение
+source: null
+heading: ПРОТОКОЛ
+title: совещания рабочей группы
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: participants, label: Присутствовали, type: list, required: true, from: team, format: people}
+  - {key: agenda, label: Повестка, type: list, required: true}
+  - {key: assignments, label: "Поручения (что сделать, ответственный, срок)", type: list, required: true}
+  - {key: chair_position, label: Должность председателя, required: true, from: pm_position}
+  - {key: chair_name, label: Председатель (И.О. Фамилия), required: true, from: pm_name, format: person}
+layout: [enterprise, flow, participants, agenda, discussion, decision, assignments]
+blocks:
+  - key: discussion
+    label: Слушали
+    prompt: по каждому вопросу повестки — кратко, что обсуждали, по входным данным
+    skeleton: ["[уточнить: ход обсуждения]"]
+  - key: decision
+    label: Решили
+    prompt: решения по вопросам повестки, по одному в абзаце; поручения не повторять, они выводятся отдельно
+    numbered: true
+    skeleton: ["[уточнить: принятые решения]"]
+signers:
+  - {position: chair_position, name: chair_name}
+checklist:
+  - {id: agenda, text: "По каждому вопросу повестки зафиксировано обсуждение или решение"}
+  - {id: assignments, text: "У каждого поручения указаны ответственный и срок"}

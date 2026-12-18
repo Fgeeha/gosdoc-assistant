@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Fgeeha/gosdoc-assistant/actions/workflows/ci.yml"><img src="https://github.com/Fgeeha/gosdoc-assistant/actions/workflows/ci.yml/badge.svg?branch=Master" alt="CI"></a>
-  <a href="https://github.com/Fgeeha/gosdoc-assistant/releases/tag/v0.4.15"><img src="https://img.shields.io/badge/версия-0.4.15-13203A" alt="Версия 0.4.15"></a>
+  <a href="https://github.com/Fgeeha/gosdoc-assistant/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/версия-0.5.0-13203A" alt="Версия 0.5.0"></a>
   <img src="https://img.shields.io/badge/контур-закрытый-E3A72F" alt="Закрытый контур">
 </p>
 
@@ -167,9 +167,12 @@ tests/            unit, integration, fixtures
 
 </details>
 
-## Ограничения версии 0.4.15
+## Ограничения версии 0.5.0
 
 - Сборка образов на Astra Linux и РЕД ОС, интеграция с Milvus, MLFlow,
   Evidently и Loki на реальных сервисах ещё не проверены.
 - Тексты НПА в `tests/fixtures/npa` — сокращённые выдержки для тестов; для
   работы загружайте официальные тексты.
+- Формы проектов РЦК не сверены с МР-43-2026 и помечены «не сверена с МР»:
+  состав показателей, формулы эффекта и резервов и критерии матрицы выбора
+  потока требуют сверки с методикой ФЦК.

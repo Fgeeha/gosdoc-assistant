@@ -1,0 +1,45 @@
+name: "Карта потока создания ценности: текущее состояние"
+order: 11  # пункт перечня документов в ТЗ
+stage: Диагностика
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: map
+numbered: false
+heading: КАРТА ПОТОКА СОЗДАНИЯ ЦЕННОСТИ
+title: текущее состояние
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: demand, label: "Потребность заказчика, шт. в сутки", type: number, required: true}
+  - {key: fund, label: "Доступное рабочее время, мин в сутки", type: number, required: true}
+  - {key: supplier, label: Поставщик потока, required: true}
+  - {key: customer, label: Заказчик потока, required: true}
+  - key: steps
+    label: Операции по порядку
+    type: table
+    required: true
+    columns:
+      - {key: area, label: Участок, width: 2, format: text}
+      - {key: name, label: Операция, width: 2, format: text}
+      - {key: people, label: "Операторов, чел.", type: number}
+      - {key: ct, label: "Время цикла, с", type: number}
+      - {key: setup, label: "Переналадка, мин", type: number}
+      - {key: stock, label: "Запас перед операцией, шт.", type: number}
+      - {key: wait, label: "Ожидание перед операцией, мин", type: number}
+      - {key: note, label: Проблема, width: 2, required: false, format: text}
+results:
+  - {key: takt, label: "Время такта, с", formula: "fund * 60 / demand"}
+  - {key: work, label: "Время обработки, мин", formula: "sum(steps.ct) / 60"}
+  - {key: idle, label: "Время ожидания, мин", formula: "sum(steps.wait)"}
+  - {key: lead, label: "Время протекания процесса, мин", formula: "work + idle"}
+  - {key: share, label: "Доля времени обработки, %", formula: "work / lead * 100"}
+  - {key: wip, label: "Запасы в потоке, шт.", formula: "sum(steps.stock)"}
+  - {key: staff, label: "Операторов в потоке, чел.", formula: "sum(steps.people)"}
+layout: [enterprise, flow, supplier, customer, demand, fund, steps, results, summary]
+blocks:
+  - key: summary
+    label: Проблемы и потери
+    # сравнение с тактом — на самой карте (красная рамка): модель в нём ошибается
+    prompt: 3–5 коротких тезисов — где наибольшие ожидания и запасы, какие проблемы указаны в таблице; с временем такта операции не сравнивать; только по таблице и расчёту
+    skeleton: ["[уточнить: основные потери в потоке]"]
+checklist:
+  - {id: losses, text: "Названы операции или участки с наибольшими потерями"}

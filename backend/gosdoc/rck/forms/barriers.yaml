@@ -1,0 +1,34 @@
+name: Перечень выявленных признаков административных барьеров
+order: 5  # пункт перечня документов в ТЗ
+stage: Диагностика
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: docx
+numbered: false
+heading: ПЕРЕЧЕНЬ
+title: выявленных признаков административных барьеров
+fields:
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - key: barriers
+    label: Выявленные признаки
+    type: table
+    required: true
+    columns:
+      - {key: sign, label: Признак барьера, width: 3, format: text}
+      - {key: situation, label: Как проявляется на предприятии, width: 3, format: text}
+      - {key: norm, label: "Норма, документ или орган", width: 2}
+      - {key: impact, label: Влияние на поток, width: 2, format: text}
+      - {key: proposal, label: Предложение, width: 3, format: text}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name, format: person}
+layout: [enterprise, flow, barriers, summary]
+blocks:
+  - key: summary
+    label: Вывод
+    prompt: один-два абзаца — какие барьеры сильнее всего влияют на поток и что предлагается; нормы и органы только из таблицы
+    skeleton: ["[уточнить: вывод по выявленным барьерам]"]
+signers:
+  - {position: pm_position, name: pm_name}
+checklist:
+  - {id: impact, text: "Для каждого признака указано влияние на поток"}
+  - {id: proposal, text: "По каждому признаку есть предложение по устранению"}

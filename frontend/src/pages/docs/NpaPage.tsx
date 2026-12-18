@@ -1,4 +1,4 @@
-import { App, Button, Card, Checkbox, DatePicker, Input, List, Modal, Space, Table, Tag, Timeline, Typography, Upload } from "antd";
+import { App, Button, Card, Checkbox, DatePicker, Input, List, Modal, Select, Space, Table, Tag, Timeline, Typography, Upload } from "antd";
 import type { UploadFile } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useState } from "react";
@@ -29,6 +29,12 @@ interface Change {
 }
 
 const CHANGE = { added: "добавлен", new_edition: "новая редакция", repealed: "утратил силу", restored: "восстановлен", reindexed: "переиндексация" };
+// Материалы РЦК по заголовку не распознаются: вид и номер указывает сотрудник.
+const MATERIALS = [
+  { value: "", label: "Нормативный акт" },
+  { value: "methodical", label: "Методические рекомендации ФЦК" },
+  { value: "commission_report", label: "Заключение сертификационной комиссии" },
+];
 const fmt = (d: string | null) => (d ? dayjs(d).format("DD.MM.YYYY") : "");
 
 function EditionLine({ e }: { e: Edition }) {
@@ -49,6 +55,7 @@ export default function NpaPage({ me }: { me: Me }) {
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [shared, setShared] = useState(false);
   const [from, setFrom] = useState<Dayjs | null>(null);
+  const [material, setMaterial] = useState({ kind: "", number: "", title: "" });
   const [repeal, setRepeal] = useState<{ act: Act; date: Dayjs | null; note: string } | null>(null);
   const [query, setQuery] = useState("");
   const canEdit = me.roles.includes("npa_admin") || me.roles.includes("sys_admin");
@@ -76,10 +83,12 @@ export default function NpaPage({ me }: { me: Me }) {
     files.forEach((f) => body.append("files", f.originFileObj as File));
     body.append("shared", String(shared));
     if (from) body.append("effective_from", from.format("YYYY-MM-DD"));
+    if (material.kind) Object.entries(material).forEach(([k, v]) => body.append(k, v));
     try {
       const res = await api<{ name: string; ok: boolean; message: string }[]>("/npa/upload", { method: "POST", body });
       res.forEach((r) => (r.ok ? message.success(`${r.name}: ${r.message}`) : message.error(`${r.name}: ${r.message}`)));
       setFiles([]);
+      setMaterial({ kind: "", number: "", title: "" });
       load();
     } catch (e) {
       fail(e as Error);
@@ -103,14 +112,23 @@ export default function NpaPage({ me }: { me: Me }) {
           <Typography.Paragraph type="secondary">
             DOCX, HTML, PDF по одному, пакетом или zip-архивом. Вид, номер и дата акта определяются по заголовку; повторная
             загрузка акта — новая редакция (дата начала — «в ред. от …» в заголовке или указанная ниже).
+            Методические рекомендации и заключения комиссий загружаются по одному файлу с указанием обозначения: они
+            используются только в проектах РЦК.
           </Typography.Paragraph>
           <Space wrap align="start">
+            <Select style={{ width: 320 }} options={MATERIALS} value={material.kind} onChange={(kind) => setMaterial({ ...material, kind })} />
+            {material.kind && (
+              <>
+                <Input placeholder={material.kind === "methodical" ? "обозначение, например МР-43-2026" : "обозначение: регион и год"} style={{ width: 280 }} maxLength={100} value={material.number} onChange={(e) => setMaterial({ ...material, number: e.target.value })} />
+                <Input placeholder="название" style={{ width: 320 }} maxLength={1000} value={material.title} onChange={(e) => setMaterial({ ...material, title: e.target.value })} />
+              </>
+            )}
             <Upload multiple accept=".docx,.html,.htm,.pdf,.zip" fileList={files} beforeUpload={() => false} onChange={({ fileList }) => setFiles(fileList)}>
               <Button>Выбрать файлы</Button>
             </Upload>
             <DatePicker placeholder="редакция действует с" format="DD.MM.YYYY" value={from} onChange={setFrom} />
             {isSys && <Checkbox checked={shared} onChange={(e) => setShared(e.target.checked)}>общий акт для всех организаций</Checkbox>}
-            <Button type="primary" disabled={!files.length} onClick={upload}>
+            <Button type="primary" disabled={!files.length || (!!material.kind && !material.number.trim())} onClick={upload}>
               Загрузить
             </Button>
           </Space>

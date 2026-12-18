@@ -1,0 +1,50 @@
+name: Отчётная презентация по циклу быстрых улучшений
+order: 14  # пункт перечня документов в ТЗ
+stage: Внедрение
+source: null  # форма не сверена с МР: указать пункт после сверки
+output: pptx
+numbered: false
+heading: ОТЧЁТ
+title: Цикл быстрых улучшений № {cycle}
+fields:
+  - {key: cycle, label: Номер цикла улучшений, type: choice, options: ["1", "2", "3"], required: true}
+  - {key: enterprise, label: Предприятие-участник, required: true, from: enterprise, format: enterprise}
+  - {key: flow, label: Пилотный поток, required: true, from: flow}
+  - {key: period, label: Период проведения, required: true, from: cycle_form.period}
+  - key: actions
+    label: Что сделано
+    type: table
+    required: true
+    from: cycle_form.actions
+    columns:
+      - {key: problem, label: Проблема, width: 3, format: text}
+      - {key: action, label: Мероприятие, width: 3, format: text}
+      - {key: person, label: Ответственный, width: 2, format: people}
+      - {key: result, label: Результат, width: 3, format: text}
+  - key: metrics
+    label: Показатели до и после
+    type: table
+    required: true
+    from: cycle_form.metrics
+    columns:
+      - {key: name, label: Показатель, width: 3, format: text}
+      - {key: unit, label: Ед. изм.}
+      - {key: before, label: Было, type: number}
+      - {key: target, label: Цель, type: number}
+      - {key: after, label: Стало, type: number}
+      - {key: percent, label: "Изменение, %", type: number, formula: "(after - before) / before * 100"}
+  - {key: pm_position, label: Должность руководителя проекта РЦК, required: true, from: pm_position}
+  - {key: pm_name, label: Руководитель проекта РЦК (И.О. Фамилия), required: true, from: pm_name, format: person}
+layout: [summary, actions, metrics, lessons]
+blocks:
+  - key: summary
+    label: Задачи цикла
+    prompt: 2–4 коротких тезиса — какие проблемы решали в этом цикле, по входным данным
+    skeleton: ["[уточнить: задачи цикла]"]
+  - key: lessons
+    label: Выводы и следующие шаги
+    prompt: 2–5 коротких тезисов — что получилось, что не завершено, что дальше; только по входным данным
+    skeleton: ["[уточнить: выводы и следующие шаги]"]
+checklist:
+  - {id: effect, text: "Показано, как изменились показатели"}
+  - {id: next, text: "Указаны следующие шаги"}
