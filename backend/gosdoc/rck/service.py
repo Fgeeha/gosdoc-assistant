@@ -6,7 +6,7 @@
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
@@ -231,7 +231,7 @@ def _has_data(form: Form, fields: dict[str, Any]) -> bool:
 
 
 def with_earlier(
-    db: Session, project: RckProject, doc: RckDocument
+    db: Session, project: RckProject, doc: RckDocument, docs: Sequence[RckDocument] | None = None
 ) -> tuple[RckProject, dict[str, str]]:
     """Карточка, дополненная введённым в других документах, и откуда взято: ключ → документ.
 
@@ -239,16 +239,16 @@ def with_earlier(
     совещания — не рабочая группа проекта. Таблицы и показатели («форма.поле») — из последнего
     заполненного документа этого вида, когда бы он ни был создан. Все значения — из одного
     документа: потребность одной карты и время протекания другой вместе не имеют смысла.
-    Циклы улучшений не смешиваются.
+    Циклы улучшений не смешиваются. docs — уже загруженные документы проекта.
     """
     found: dict[str, Any] = {}
     origin: dict[str, str] = {}
     linked: dict[str, tuple[str, dict[str, Any]]] = {}  # вид документа → название и значения
     wanted = {f.source_key for f in forms()[doc.type].fields if f.source_key}
-    others = select(RckDocument).where(
-        RckDocument.project_id == project.id, RckDocument.id != doc.id
-    )
-    for other in db.scalars(others.order_by(RckDocument.id)):
+    both = any(f.key == CYCLE for f in forms()[doc.type].fields)
+    if docs is None:
+        docs = list(db.scalars(select(RckDocument).where(RckDocument.project_id == project.id)))
+    for other in sorted((d for d in docs if d.id != doc.id), key=lambda d: d.id):
         form = forms()[other.type]
         for f in form.fields:
             own = f.key == f.source_key and (doc.id is None or other.id < doc.id)
@@ -256,7 +256,6 @@ def with_earlier(
                 found[f.key], origin[f.key] = value, form.name
         if not any(w.startswith(f"{other.type}.") for w in wanted):
             continue
-        both = any(f.key == CYCLE for f in forms()[doc.type].fields)
         if both and other.fields.get(CYCLE) != (doc.fields or {}).get(CYCLE, ""):
             continue
         if _has_data(form, other.fields):

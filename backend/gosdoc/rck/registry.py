@@ -119,7 +119,11 @@ class Form(_Frozen):
         own = {f.source_key for f in self.fields if f.source_key and "." not in f.source_key}
         if unknown := own - set(PROJECT_KEYS):
             raise ValueError(f"from: нет в карточке проекта {sorted(unknown)}")
+        if self.output == "pptx" and RESULTS_KEY in self.layout:
+            raise ValueError("презентация не выводит results: покажите показатели таблицей")
         self._check_formulas()
+        if self.output == "xlsx":
+            self._check_order()
         return self
 
     def _check_formulas(self) -> None:
@@ -129,14 +133,36 @@ class Form(_Frozen):
             row = {c.key for c in table.columns if c.type == "number" and c.required}
             row -= {c.key for c in table.columns if c.formula}
             for column in (c for c in table.columns if c.formula):
+                if calc.calls(column.formula or "") & set(calc.TOTALS):
+                    raise ValueError(
+                        f"{table.key}.{column.key}: итог по таблице — только в results"
+                    )
                 if lost := calc.names(column.formula or "") - known - row:
                     raise ValueError(f"{table.key}.{column.key}: нет данных {sorted(lost)}")
                 row.add(column.key)
             known |= {f"{table.key}.{key}" for key in row}
         for result in self.results:
+            if "rank" in calc.calls(result.formula):
+                raise ValueError(f"{result.key}: rank — только в колонке таблицы")
             if lost := calc.names(result.formula) - known:
                 raise ValueError(f"{result.key}: нет данных {sorted(lost)}")
             known.add(result.key)
+
+    def _check_order(self) -> None:
+        """В XLSX формула ссылается на ячейки, поэтому её данные выводятся раньше неё."""
+        place = {key: n for n, key in enumerate(self.layout)}
+        fields = {f.key for f in self.fields}
+
+        def check(names: set[str], at: int, where: str) -> None:
+            used = {name.split(".")[0] for name in names} & fields  # «таблица.колонка» → таблица
+            if late := sorted(k for k in used if place.get(k, len(self.layout)) >= at):
+                raise ValueError(f"{where}: в layout поля {late} должны стоять раньше")
+
+        for table in (f for f in self.fields if f.type == "table"):
+            for column in (c for c in table.columns if c.formula):
+                check(calc.names(column.formula or ""), place.get(table.key, 0), table.key)
+        for result in self.results:
+            check(calc.names(result.formula), place.get(RESULTS_KEY, 0), result.key)
 
     def skeleton(self) -> dict[str, list[str]]:
         return {b.key: list(b.skeleton) for b in self.blocks}

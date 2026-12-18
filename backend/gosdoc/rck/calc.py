@@ -20,7 +20,10 @@ _OPS: dict[type[ast.operator], tuple[Callable[[Decimal, Decimal], Decimal], str]
     ast.Mult: (operator.mul, "*"),
     ast.Div: (operator.truediv, "/"),
 }
-TOTALS = ("sum", "min")
+TOTALS: dict[str, Callable[[list[Decimal]], Decimal]] = {
+    "sum": lambda v: sum(v, Decimal(0)),
+    "min": min,
+}
 Columns = Mapping[str, list[Decimal | None]]  # «таблица.колонка» → значения по строкам
 
 
@@ -66,6 +69,15 @@ def names(formula: str) -> set[str]:
     return _names(parse(formula))
 
 
+def calls(formula: str) -> set[str]:
+    """Функции, которые использует формула."""
+    return {
+        n.func.id
+        for n in ast.walk(parse(formula))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+    }
+
+
 def evaluate(
     formula: str,
     known: Mapping[str, Decimal | None],
@@ -95,7 +107,7 @@ def evaluate(
                 found = [v for v in column if v is not None]
                 if not found or len(found) < len(column):
                     return None
-                return sum(found, Decimal(0)) if fn == "sum" else min(found)
+                return TOTALS[fn](found)
         raise ValueError("недопустимая формула")
 
     try:

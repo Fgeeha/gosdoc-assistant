@@ -103,6 +103,36 @@ def test_formula_without_data_is_rejected() -> None:
         Form.model_validate(form)
 
 
+def _moved(form: str, change: Any) -> dict[str, Any]:
+    data = forms()[form].model_dump(by_alias=True)
+    change(data)
+    return data
+
+
+@pytest.mark.parametrize(
+    ("form", "change", "error"),
+    [
+        (
+            "reserves",
+            lambda d: d["layout"].insert(0, d["layout"].pop(d["layout"].index("results"))),
+            "раньше",
+        ),
+        ("reserves", lambda d: d["layout"].remove("fund"), "раньше"),
+        (
+            "reserves",
+            lambda d: d["fields"][-1]["columns"][-1].update(formula="sum(steps.ct)"),
+            "только в results",
+        ),
+        ("reserves", lambda d: d["results"][0].update(formula="rank(fund)"), "только в колонке"),
+        ("kickoff_deck", lambda d: d["layout"].append("results"), "не выводит results"),
+    ],
+)
+def test_form_that_cannot_render_is_rejected(form: str, change: Any, error: str) -> None:
+    """Ошибка в описании формы видна при загрузке, а не ответом 500 при скачивании."""
+    with pytest.raises(ValidationError, match=error):
+        Form.model_validate(_moved(form, change))
+
+
 def test_matrix_ranks_flows() -> None:
     weights = dict.fromkeys(("w_share", "w_demand", "w_potential", "w_spread", "w_ready"), "20")
     rows = [

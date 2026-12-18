@@ -1,6 +1,7 @@
 """API модуля РЦК: проекты, документы, самопроверка, утверждение, бланки форм."""
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -105,12 +106,20 @@ def _names(db: Session, organization_id: int, ids: set[int | None]) -> dict[int,
 
 
 def _content_project(
-    db: Session, project: RckProject, doc: RckDocument, version: RckDocumentVersion | None
+    db: Session,
+    project: RckProject,
+    doc: RckDocument,
+    version: RckDocumentVersion | None,
+    docs: Sequence[RckDocument] | None = None,
 ) -> RckProject:
     """Сведения для содержания документа: у утверждённого — снимок на момент утверждения."""
+    return _snapshot(doc, version) or service.with_earlier(db, project, doc, docs)[0]
+
+
+def _snapshot(doc: RckDocument, version: RckDocumentVersion | None) -> RckProject | None:
     if doc.status == "approved" and version and "project" in version.meta:
         return RckProject(**version.meta["project"])
-    return service.with_earlier(db, project, doc)[0]
+    return None
 
 
 def _checks(project: RckProject, doc: RckDocument, version: RckDocumentVersion) -> dict[str, Any]:
@@ -168,7 +177,7 @@ def _project_detail(db: Session, user: User, project: RckProject) -> ProjectDeta
     for doc in docs:
         form = forms()[doc.type]
         version = service.last_version(db, doc.id)
-        r = _review(_content_project(db, project, doc, version), doc, version)
+        r = _review(_content_project(db, project, doc, version, docs), doc, version)
         rows.append(
             DocumentRow(
                 id=doc.id,
@@ -198,7 +207,8 @@ def _detail(db: Session, user: User, doc: RckDocument, project: RckProject) -> D
     )
     last = versions[-1] if versions else None
     authors = _names(db, user.organization_id, {v.author_id for v in versions})
-    content = _content_project(db, project, doc, last)
+    earlier, inherited = service.with_earlier(db, project, doc)
+    content = _snapshot(doc, last) or earlier
     r = _review(content, doc, last)
     checks = _checks(content, doc, last) if last else {}
     job = db.scalar(
@@ -223,7 +233,7 @@ def _detail(db: Session, user: User, doc: RckDocument, project: RckProject) -> D
         date=doc.date,
         fields=doc.fields,
         values=resolve_fields(form, content, doc.fields),
-        inherited=service.with_earlier(db, project, doc)[1] if doc.status == "draft" else {},
+        inherited=inherited if doc.status == "draft" else {},
         status=doc.status,
         can_edit=_can_edit(user, project) and doc.status == "draft",
         can_approve="manager" in user.roles and doc.status == "draft",
