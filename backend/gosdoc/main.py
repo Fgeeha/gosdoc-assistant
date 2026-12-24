@@ -5,7 +5,7 @@ from importlib.metadata import version
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from gosdoc.api import admin, auth, files, internal
+from gosdoc.api import admin, auth, files, internal, status
 from gosdoc.core.config import get_settings
 from gosdoc.core.health import CRITICAL, check_dependencies
 from gosdoc.core.logging import setup_logging
@@ -30,6 +30,7 @@ def create_app() -> FastAPI:
         auth.router,
         admin.router,
         files.router,
+        status.router,
         tables.router,
         letters.router,
         letters.blanks_router,

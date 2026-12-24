@@ -19,6 +19,7 @@ import { Button, Dropdown, Layout, Menu, Result, Spin, Tag, theme, Typography } 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, type Me } from "./api";
+import LlmStatus from "./LlmStatus";
 import AuditPage from "./pages/AuditPage";
 import ChangePasswordPage from "./pages/ChangePasswordPage";
 import HomePage from "./pages/HomePage";
@@ -76,6 +77,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [narrow, setNarrow] = useState(false);
   const [models, setModels] = useState<Models | null>(null);
+  const [llmDown, setLlmDown] = useState(false);
   // При каждом открытии меню развёрнуто; свернуть можно кнопкой в шапке.
   const [collapsed, setCollapsed] = useState(false);
   const { pathname } = useLocation();
@@ -99,6 +101,14 @@ export default function App() {
     // Подпись справочная: если не загрузилась, меню просто остаётся без неё.
     api<Models>("/admin/models").then(setModels, () => setModels(null));
   }, [isAdmin]);
+
+  const ready = !!me && !me.must_change_password;
+  // Только при загрузке и переходах, без таймера: фоновые запросы бесконечно продлевали бы
+  // сессию. Частоту обращений к самой модели ограничивает сервер.
+  useEffect(() => {
+    if (!ready) return;
+    api<{ available: boolean }>("/status/llm").then((s) => setLlmDown(!s.available), () => {});
+  }, [ready, pathname]);
 
   if (me === undefined) return <Spin fullscreen />;
   if (me === null) return <LoginPage onLogin={setMe} />;
@@ -153,6 +163,11 @@ export default function App() {
             ...(isAdmin && !collapsed ? [{ type: "group" as const, label: "Администрирование", children: toItems(ADMIN) }] : []),
           ]}
         />
+        {llmDown && !(narrow && collapsed) && (
+          <div style={{ textAlign: collapsed ? "center" : undefined }}>
+            <LlmStatus compact={collapsed} />
+          </div>
+        )}
         {isAdmin && !collapsed && models && (
           <div style={{ padding: "12px 24px" }}>
             <Typography.Text
@@ -182,6 +197,8 @@ export default function App() {
           <Typography.Title level={4} style={{ margin: 0, flex: 1 }} ellipsis>
             {current?.title ?? EXTRA_TITLES[pathname] ?? ""}
           </Typography.Title>
+          {/* На телефоне меню скрыто — предупреждение остаётся в шапке. */}
+          {llmDown && narrow && <LlmStatus compact />}
           <ThemeToggle />
           <Dropdown
             trigger={["click"]}
