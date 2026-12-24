@@ -66,7 +66,8 @@ class LLMClient:
             **params,
         }
         try:
-            r = self.chat_http.post("chat/completions", json=body)
+            with llm_status.busy(self.s.llm_timeout_s):
+                r = self.chat_http.post("chat/completions", json=body)
             r.raise_for_status()
         except httpx.HTTPError as e:
             if llm_status.is_outage(e):
