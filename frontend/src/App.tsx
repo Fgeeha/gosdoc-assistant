@@ -77,7 +77,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [narrow, setNarrow] = useState(false);
   const [models, setModels] = useState<Models | null>(null);
-  const [llmDown, setLlmDown] = useState(false);
+  const [llmUp, setLlmUp] = useState<boolean | null>(null); // null — неизвестно
   // При каждом открытии меню развёрнуто; свернуть можно кнопкой в шапке.
   const [collapsed, setCollapsed] = useState(false);
   const { pathname } = useLocation();
@@ -107,7 +107,7 @@ export default function App() {
   // сессию. Частоту обращений к самой модели ограничивает сервер.
   useEffect(() => {
     if (!ready) return;
-    api<{ available: boolean }>("/status/llm").then((s) => setLlmDown(!s.available), () => {});
+    api<{ available: boolean | null }>("/status/llm").then((s) => setLlmUp(s.available), () => {});
   }, [ready, pathname]);
 
   if (me === undefined) return <Spin fullscreen />;
@@ -163,9 +163,10 @@ export default function App() {
             ...(isAdmin && !collapsed ? [{ type: "group" as const, label: "Администрирование", children: toItems(ADMIN) }] : []),
           ]}
         />
-        {llmDown && !(narrow && collapsed) && (
+        {/* Администратор видит статус всегда, остальные — только сбой. */}
+        {(llmUp === false || (isAdmin && llmUp)) && !(narrow && collapsed) && (
           <div style={{ textAlign: collapsed ? "center" : undefined }}>
-            <LlmStatus compact={collapsed} />
+            <LlmStatus available={llmUp} compact={collapsed} />
           </div>
         )}
         {isAdmin && !collapsed && models && (
@@ -198,7 +199,7 @@ export default function App() {
             {current?.title ?? EXTRA_TITLES[pathname] ?? ""}
           </Typography.Title>
           {/* На телефоне меню скрыто — предупреждение остаётся в шапке. */}
-          {llmDown && narrow && <LlmStatus compact />}
+          {llmUp === false && narrow && <LlmStatus available={false} compact />}
           <ThemeToggle />
           <Dropdown
             trigger={["click"]}
