@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/status", tags=["status"], dependencies=[Depends(
 
 
 class LlmStatus(BaseModel):
-    available: bool
+    available: bool | None  # None — ещё не проверяли
 
 
 @router.get("/llm", response_model=LlmStatus)

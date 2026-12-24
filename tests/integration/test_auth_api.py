@@ -256,8 +256,7 @@ def test_admin_sees_models(client: TestClient, make_user: MakeUser) -> None:
 def test_llm_status_for_every_user(
     client: TestClient, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    error = "ConnectError: http://llm.fgau.local"
-    monkeypatch.setattr(llm_status, "check_dependencies", lambda s, only: {"llm": error})
+    monkeypatch.setattr(llm_status, "probe", lambda s: "ConnectError: http://llm.fgau.local")
     assert client.get("/api/status/llm").status_code == 401
     login(client, make_user().login)
     # Причина сбоя (внутренний адрес) пользователю не отдаётся.
