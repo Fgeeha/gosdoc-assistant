@@ -32,6 +32,16 @@ def reset_caches() -> None:
         fn.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def llm_redis(monkeypatch: pytest.MonkeyPatch) -> fakeredis.FakeRedis:
+    """Статус модели в тестах — в памяти, свой у каждого теста."""
+    from gosdoc.core import llm_status
+
+    redis = fakeredis.FakeRedis()
+    monkeypatch.setattr(llm_status, "_redis", lambda: redis)
+    return redis
+
+
 @pytest.fixture(scope="session")
 def pg_url() -> Iterator[str]:
     from alembic import command

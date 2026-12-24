@@ -62,7 +62,7 @@ flowchart LR
 | `workers` | OCR, проверка документов, подготовка и проверка документов РЦК, PDF писем, пакетные таблицы, индексация НПА, очистка файлов | да | Deployment, группы очередей |
 | `frontend` | SPA, отдаётся Nginx | nginx + статика (Vite dev server — `make run-frontend`) | Deployment (nginx + статика) |
 | PostgreSQL | основная БД, сессии нет — они в Redis | да | услуга платформы |
-| Redis | сессии | да | да |
+| Redis | сессии, статус модели | да | да |
 | RabbitMQ | брокер задач | да | да |
 | FileStorage | файлы | SeaweedFS (`server -s3`) | SeaweedFS S3 / PostgreSQL / PVC — по конфигу |
 | Векторный поиск | фрагменты НПА | ChromaDB | MilvusCluster; необязателен |

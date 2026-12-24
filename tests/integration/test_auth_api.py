@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from gosdoc.core import llm_status
 from gosdoc.core.config import Settings, get_settings
 from gosdoc.core.db import AuditLog, StoredFile, User
 from gosdoc.core.files import cleanup_expired_files, save_file
@@ -250,3 +251,14 @@ def test_admin_sees_models(client: TestClient, make_user: MakeUser) -> None:
         "embeddings_model": s.embeddings_model,
         "version": version("gosdoc"),
     }
+
+
+def test_llm_status_for_every_user(
+    client: TestClient, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = "ConnectError: http://llm.fgau.local"
+    monkeypatch.setattr(llm_status, "check_dependencies", lambda s, only: {"llm": error})
+    assert client.get("/api/status/llm").status_code == 401
+    login(client, make_user().login)
+    # Причина сбоя (внутренний адрес) пользователю не отдаётся.
+    assert client.get("/api/status/llm").json() == {"available": False}

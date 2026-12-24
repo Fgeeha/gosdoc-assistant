@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from gosdoc.core import llm_status
 from gosdoc.core.config import Settings
 
 log = logging.getLogger(__name__)
@@ -64,9 +65,17 @@ class LLMClient:
             **self.s.llm_extra_body,
             **params,
         }
-        r = self.chat_http.post("chat/completions", json=body)
-        r.raise_for_status()
+        try:
+            r = self.chat_http.post("chat/completions", json=body)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            if llm_status.is_outage(e):
+                code = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else ""
+                log.warning("Модель недоступна: %s %s", type(e).__name__, code)
+                llm_status.report(ok=False)
+            raise
         choice = r.json()["choices"][0]
+        llm_status.report(ok=True)
         if choice.get("finish_reason") == "length":
             # Частая причина — рассуждающая модель исчерпала контекст до ответа (LLM_EXTRA_BODY).
             log.warning("Ответ модели обрезан: исчерпан контекст")
